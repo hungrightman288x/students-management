@@ -1,6 +1,7 @@
 
 #include "models/Enrollment.h"
 #include <iostream>
+#include <stdexcept>
 using namespace std;
 
 Enrollment::Enrollment(string id, string studentId,

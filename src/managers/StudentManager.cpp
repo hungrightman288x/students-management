@@ -5,11 +5,11 @@
 #include <string>
 #include <stdexcept>
 using namespace std;
-StudentManager::StudentManager(const string& FileName) : FileName(FileName){
-    LoadFromFile();
+StudentManager::StudentManager(const string& FileName, const FacultyManager& faculties) : FileName(FileName){
+    LoadFromFile(faculties);
 }
 StudentManager::~StudentManager(){}
-void StudentManager::LoadFromFile(){
+void StudentManager::LoadFromFile(const FacultyManager& faculties){
     ifstream file(FileName);
 
     if (!file.is_open()) {
@@ -29,7 +29,7 @@ void StudentManager::LoadFromFile(){
         }
 
         string StudentID, StudentName;
-        string DayText, MonthText, YearText, Email;
+        string DayText, MonthText, YearText, Email, FacultyID;
         stringstream row(line);
 
         if (!getline(row, StudentID, '|') ||
@@ -37,8 +37,9 @@ void StudentManager::LoadFromFile(){
             !getline(row, DayText, '|') ||
             !getline(row, MonthText, '|') ||
             !getline(row, YearText, '|') ||
-            !getline(row, Email) ||
-            Email.find('|') != string::npos) {
+            !getline(row, Email, '|') ||
+            !getline(row, FacultyID) ||
+            FacultyID.find('|') != string::npos) {
             throw invalid_argument(
                 "Dong tai khoan khong dung dinh dang"
             );
@@ -56,7 +57,11 @@ void StudentManager::LoadFromFile(){
             throw invalid_argument("Ngay, thang, nam khong duoc co ky tu thua");
         }
 
-        Student* student = new Student(StudentID, StudentName, Day, Month, Year, Email);
+        if (faculties.FindByID(FacultyID) == nullptr) {
+            throw invalid_argument("Ma khoa khong ton tai: " + FacultyID);
+        }
+
+        Student* student = new Student(StudentID, StudentName, Day, Month, Year, Email, FacultyID);
 
         if (!Add(student)) {
             delete student;
@@ -85,7 +90,8 @@ void StudentManager::SaveToFile() const {
              << student->GetDateOfBirth().getDay() << "|"
              << student->GetDateOfBirth().getMonth() << "|"
              << student->GetDateOfBirth().getYear() << "|"
-             << student->GetEmail() << "\n";
+             << student->GetEmail() << "|"
+             << student->GetFacultyID() << "\n";
     }
 
     file.flush();

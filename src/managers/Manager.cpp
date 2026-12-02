@@ -6,6 +6,7 @@
 #include "models/CourseSection.h"
 #include "models/Enrollment.h"
 #include "models/Account.h"
+#include "models/Faculty.h"
 
 // Destructor
 template <typename T>
@@ -112,3 +113,4 @@ template class Manager<Subject>;
 template class Manager<CourseSection>;
 template class Manager<Enrollment>;
 template class Manager<Account>;
+template class Manager<Faculty>;

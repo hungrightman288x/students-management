@@ -2,6 +2,7 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 using namespace std;
 AccountManager::AccountManager(const string& FileName) : FileName(FileName){
     LoadFromFile();

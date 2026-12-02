@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "managers/FacultyManager.h"
 #include "managers/StudentManager.h"
 
 namespace fs = std::filesystem;
@@ -31,6 +32,7 @@ void Check(bool condition, const std::string& description) {
 struct TestData {
     fs::path directory;
     fs::path file;
+    fs::path facultyFile;
 
     TestData() {
         const auto stamp = std::chrono::steady_clock::now()
@@ -43,11 +45,20 @@ struct TestData {
         }
 
         file = directory / "students.txt";
+        facultyFile = directory / "faculty.txt";
+
+        std::ofstream output(facultyFile, std::ios::binary);
+        output << "KH01|Cong nghe thong tin\nKH02|Co khi\n";
+        output.close();
+        if (!output) {
+            throw std::runtime_error("Khong ghi duoc file khoa test");
+        }
     }
 
     ~TestData() {
         std::error_code ignored;
         fs::remove(file, ignored);
+        fs::remove(facultyFile, ignored);
         fs::remove(directory, ignored);
     }
 
@@ -68,11 +79,12 @@ struct TestData {
 void TestLoadAndManage(const TestData& data) {
     // Co dong trong, xuong dong CRLF va dong cuoi khong co newline.
     data.Write(
-        "\r\nSV001|Nguyen Van An|20|1|2005|an@example.com\r\n"
-        "\r\nSV002|Tran Thi Binh|29|2|2004|binh@example.com"
+        "\r\nSV001|Nguyen Van An|20|1|2005|an@example.com|KH01\r\n"
+        "\r\nSV002|Tran Thi Binh|29|2|2004|binh@example.com|KH02"
     );
 
-    StudentManager students(data.file.string());
+    FacultyManager faculties(data.facultyFile.string());
+    StudentManager students(data.file.string(), faculties);
     Student* first = students.FindByID("SV001");
     Student* second = students.FindByID("SV002");
 
@@ -82,12 +94,15 @@ void TestLoadAndManage(const TestData& data) {
           "Doc dung ho ten co khoang trang");
     Check(second && second->GetEmail() == "binh@example.com",
           "Doc dung email");
+    Check(first && first->GetFacultyID() == "KH01" &&
+              second && second->GetFacultyID() == "KH02",
+          "Doc dung ma khoa");
     Check(students.FindByID("SV999") == nullptr,
           "Tim ID khong ton tai tra ve nullptr");
     Check(!students.Add(nullptr), "Tu choi them con tro nullptr");
 
     Student* added = new Student(
-        "SV003", "Le Van Cuong", 1, 6, 2005, "cuong@example.com"
+        "SV003", "Le Van Cuong", 1, 6, 2005, "cuong@example.com", "KH01"
     );
     const bool addSucceeded = students.Add(added);
     if (!addSucceeded) {
@@ -98,7 +113,7 @@ void TestLoadAndManage(const TestData& data) {
           "Map giu dung dia chi doi tuong vua them");
 
     Student* duplicate = new Student(
-        "SV001", "Ten Khac", 1, 1, 2005, "other@example.com"
+        "SV001", "Ten Khac", 1, 1, 2005, "other@example.com", "KH01"
     );
     const bool duplicateAdded = students.Add(duplicate);
     if (!duplicateAdded) {
@@ -111,17 +126,28 @@ void TestLoadAndManage(const TestData& data) {
           "Them trung ID khong thay the sinh vien cu");
 
     Student updated(
-        "SV001", "Nguyen Van An Moi", 20, 1, 2005, "new@example.com"
+        "SV001", "Nguyen Van An Moi", 20, 1, 2005, "new@example.com", "KH02"
     );
     Check(students.Update(updated), "Cap nhat sinh vien da ton tai");
     Student* afterUpdate = students.FindByID("SV001");
     Check(afterUpdate && afterUpdate == first &&
               afterUpdate->GetFullName() == "Nguyen Van An Moi" &&
-              afterUpdate->GetEmail() == "new@example.com",
+              afterUpdate->GetEmail() == "new@example.com" &&
+              afterUpdate->GetFacultyID() == "KH02",
           "Cap nhat dung du lieu va giu nguyen dia chi doi tuong");
 
-    Student missing("SV999", "Khong Ton Tai", 1, 1, 2005, "none@example.com");
+    Student missing("SV999", "Khong Ton Tai", 1, 1, 2005, "none@example.com", "KH01");
     Check(!students.Update(missing), "Tu choi cap nhat ID khong ton tai");
+
+    bool badFacultySetRejected = false;
+    try {
+        if (afterUpdate) afterUpdate->SetFacultyID("K01");
+    } catch (const std::invalid_argument&) {
+        badFacultySetRejected = true;
+    }
+    Check(badFacultySetRejected && afterUpdate &&
+              afterUpdate->GetFacultyID() == "KH02",
+          "SetFacultyID tu choi ma khoa sai dinh dang va giu gia tri cu");
     Check(!students.Remove(nullptr), "Tu choi xoa con tro nullptr");
 
     Student* toRemove = students.FindByID("SV003");
@@ -139,7 +165,8 @@ void TestLoadAndManage(const TestData& data) {
 void TestInvalidFiles(const TestData& data) {
     bool missingFileRejected = false;
     try {
-        StudentManager students((data.directory / "missing.txt").string());
+        FacultyManager faculties(data.facultyFile.string());
+        StudentManager students((data.directory / "missing.txt").string(), faculties);
     } catch (const std::runtime_error&) {
         missingFileRejected = true;
     }
@@ -147,34 +174,39 @@ void TestInvalidFiles(const TestData& data) {
 
     data.Write("");
     {
-        StudentManager empty(data.file.string());
+        FacultyManager faculties(data.facultyFile.string());
+        StudentManager empty(data.file.string(), faculties);
         Check(empty.FindByID("SV001") == nullptr,
               "File rong tao danh sach rong");
     }
 
     const std::vector<std::pair<std::string, std::string>> cases = {
-        {"ID sai dinh dang", "XX001|An|20|1|2005|an@example.com\n"},
-        {"Thieu truong email", "SV001|An|20|1|2005\n"},
-        {"Thua truong du lieu", "SV001|An|20|1|2005|an@example.com|extra\n"},
+        {"ID sai dinh dang", "XX001|An|20|1|2005|an@example.com|KH01\n"},
+        {"Thieu truong email", "SV001|An|20|1|2005|KH01\n"},
+        {"Thieu truong khoa (dinh dang cu)", "SV001|An|20|1|2005|an@example.com\n"},
+        {"Ma khoa khong ton tai", "SV001|An|20|1|2005|an@example.com|KH99\n"},
+        {"Ma khoa sai dinh dang", "SV001|An|20|1|2005|an@example.com|K01\n"},
+        {"Thua truong du lieu", "SV001|An|20|1|2005|an@example.com|KH01|extra\n"},
         {"Trung ID trong file",
-         "SV001|An|20|1|2005|an@example.com\n"
-         "SV001|Binh|1|1|2005|binh@example.com\n"},
-        {"Ngay 31/2 khong hop le", "SV001|An|31|2|2005|an@example.com\n"},
-        {"Ngay 29/2 o nam khong nhuan", "SV001|An|29|2|2005|an@example.com\n"},
-        {"Ngay khong phai so", "SV001|An|abc|1|2005|an@example.com\n"},
+         "SV001|An|20|1|2005|an@example.com|KH01\n"
+         "SV001|Binh|1|1|2005|binh@example.com|KH01\n"},
+        {"Ngay 31/2 khong hop le", "SV001|An|31|2|2005|an@example.com|KH01\n"},
+        {"Ngay 29/2 o nam khong nhuan", "SV001|An|29|2|2005|an@example.com|KH01\n"},
+        {"Ngay khong phai so", "SV001|An|abc|1|2005|an@example.com|KH01\n"},
         {"Nam vuot mien so nguyen",
-         "SV001|An|20|1|999999999999999999999999|an@example.com\n"},
+         "SV001|An|20|1|999999999999999999999999|an@example.com|KH01\n"},
         // Cac ca nay phat hien stoi() chap nhan phan dau cua chuoi.
-        {"Ngay co ky tu thua: 20abc", "SV001|An|20abc|1|2005|an@example.com\n"},
-        {"Thang co ky tu thua: 1abc", "SV001|An|20|1abc|2005|an@example.com\n"},
-        {"Nam co ky tu thua: 2005abc", "SV001|An|20|1|2005abc|an@example.com\n"}
+        {"Ngay co ky tu thua: 20abc", "SV001|An|20abc|1|2005|an@example.com|KH01\n"},
+        {"Thang co ky tu thua: 1abc", "SV001|An|20|1abc|2005|an@example.com|KH01\n"},
+        {"Nam co ky tu thua: 2005abc", "SV001|An|20|1|2005abc|an@example.com|KH01\n"}
     };
 
     for (const auto& test : cases) {
         data.Write(test.second);
         bool rejected = false;
         try {
-            StudentManager students(data.file.string());
+            FacultyManager faculties(data.facultyFile.string());
+            StudentManager students(data.file.string(), faculties);
         } catch (const std::invalid_argument&) {
             rejected = true;
         } catch (const std::out_of_range&) {

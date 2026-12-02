@@ -1,0 +1,5 @@
+KH01|Cong nghe thong tin
+KH02|Co khi
+KH03|Dien tu - Tri tue nhan tao
+KH04|Nhiet
+KH05|Dien

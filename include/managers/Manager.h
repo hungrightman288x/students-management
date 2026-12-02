@@ -13,7 +13,13 @@ protected:
     unordered_map<string, T*> List;
 
 public:
+    Manager() = default;
     ~Manager();
+
+    // Manager so huu cac con tro trong List va delete chung o destructor.
+    // Cam sao chep de tranh hai manager cung delete mot doi tuong.
+    Manager(const Manager&) = delete;
+    Manager& operator=(const Manager&) = delete;
 
     bool Add(T* item);
     bool Remove(T* item);

@@ -1,6 +1,7 @@
 
 #include "ui/App.h"
 #include "managers/AccountManager.h"
+#include "managers/FacultyManager.h"
 #include "managers/StudentManager.h"
 #include "managers/TeacherManager.h"
 #include "managers/SubjectManager.h"
@@ -65,6 +66,7 @@ HFONT strong = nullptr;
 HBRUSH background = nullptr;
 
 unique_ptr<AccountManager> accounts;
+unique_ptr<FacultyManager> faculties;
 unique_ptr<StudentManager> students;
 unique_ptr<TeacherManager> teachers;
 unique_ptr<SubjectManager> subjects;
@@ -148,6 +150,15 @@ void error(const string& e) {
 
 void info(const wstring& s) {
     set(note, s);
+}
+
+// Hien thi "KH01 - Ten khoa"; neu khong tim thay chi hien ma khoa.
+wstring facultyText(const string& id) {
+    const Faculty* f = faculties->FindByID(id);
+
+    if (!f) return W(id);
+
+    return W(f->GetID() + " - " + f->getFacultyName());
 }
 
 // =====================================================
@@ -336,8 +347,13 @@ void configure(
 // =====================================================
 
 void load() {
+    faculties = make_unique<FacultyManager>(
+        "data/faculty.txt"
+    );
+
     students = make_unique<StudentManager>(
-        "data/students.txt"
+        "data/students.txt",
+        *faculties
     );
 
     teachers = make_unique<TeacherManager>(
@@ -481,6 +497,8 @@ void enter(Page next) {
         col(3, L"Email", 240);
 
         if (r == STUDENT) {
+            col(4, L"Faculty", 200);
+
             Student* s = students->FindByID(id);
 
             if (!s)
@@ -490,7 +508,8 @@ void enter(Page next) {
                 W(s->GetID()),
                 W(s->GetFullName()),
                 W(s->GetDateOfBirth().to_string()),
-                W(s->GetEmail())
+                W(s->GetEmail()),
+                facultyText(s->GetFacultyID())
             }, id);
 
             info(L"Your personal information is read-only.");
@@ -621,14 +640,33 @@ void enter(Page next) {
             set(headline, L"Grades");
         }
 
-        // Only student name, subject and grades.
-        col(0, L"No.", 55);
-        col(1, L"Student", 195);
-        col(2, L"Attendance", 110);
-        col(3, L"Midterm", 100);
-        col(4, L"Final", 100);
-        col(5, L"Total", 100);
-        
+        // Sinh vien: xem mon hoc cua minh.
+        // Giao vien: lop chi co mot mon, nen xem ten sinh vien.
+        // Admin: can ca sinh vien lan mon hoc.
+        const bool showStudent = (r != STUDENT);
+        const bool showSubject = (r != TEACHER);
+
+        int column = 0;
+        col(column++, L"No.", 55);
+
+        if (showStudent && showSubject) {
+            col(column++, L"Student", 160);
+            col(column++, L"Subject", 170);
+        }
+        else if (showStudent) {
+            col(column++, L"Student", 195);
+        }
+        else {
+            col(column++, L"Subject", 195);
+        }
+
+        const int scoreWidth = (showStudent && showSubject) ? 85 : 100;
+
+        col(column++, L"Attendance", scoreWidth + 10);
+        col(column++, L"Midterm", scoreWidth);
+        col(column++, L"Final", scoreWidth);
+        col(column++, L"Total", scoreWidth);
+
         int index = 0;
 
         for (const auto& kv : enrollments->GetAll()) {
@@ -654,22 +692,38 @@ void enter(Page next) {
                 )
             ) continue;
 
-            const Student* s =
-                students->FindByID(e->GetStudentId());
-
-            const Subject* subject =
-                subjects->FindByID(c->GetSubjectId());
-
             const Grade& g = e->GetScore();
 
-            row({
-                to_wstring(++index),
-                s ? W(s->GetFullName()) : W(e->GetStudentId()),
-                num(g.GetAttendance()),
-                num(g.GetMidterm()),
-                num(g.GetFinal()),
-                num(g.GetTotal())
-            }, e->GetID());
+            vector<wstring> cells;
+            cells.push_back(to_wstring(++index));
+
+            if (showStudent) {
+                const Student* s =
+                    students->FindByID(e->GetStudentId());
+
+                cells.push_back(
+                    s ? W(s->GetFullName()) : W(e->GetStudentId())
+                );
+            }
+
+            if (showSubject) {
+                const Subject* subject =
+                    subjects->FindByID(c->GetSubjectId());
+
+                // Kem ma lop hoc phan de phan biet cac lop cung mon.
+                cells.push_back(
+                    (subject ? W(subject->GetSubjectName())
+                             : W(c->GetSubjectId())) +
+                    L" (" + W(c->GetID()) + L")"
+                );
+            }
+
+            cells.push_back(num(g.GetAttendance()));
+            cells.push_back(num(g.GetMidterm()));
+            cells.push_back(num(g.GetFinal()));
+            cells.push_back(num(g.GetTotal()));
+
+            row(cells, e->GetID());
         }
 
         if (r == TEACHER) {
@@ -704,7 +758,8 @@ void enter(Page next) {
         col(0, L"Student ID", 115);
         col(1, L"Full name", 205);
         col(2, L"Date of birth", 130);
-        col(3, L"Email", 290);
+        col(3, L"Email", 240);
+        col(4, L"Faculty", 200);
 
         for (const auto& kv : students->GetAll()) {
             const Student* s = kv.second;
@@ -713,7 +768,8 @@ void enter(Page next) {
                 W(s->GetID()),
                 W(s->GetFullName()),
                 W(s->GetDateOfBirth().to_string()),
-                W(s->GetEmail())
+                W(s->GetEmail()),
+                facultyText(s->GetFacultyID())
             }, s->GetID());
         }
 
@@ -724,7 +780,8 @@ void enter(Page next) {
                 L"Day",
                 L"Month",
                 L"Year",
-                L"Email"
+                L"Email",
+                L"Faculty ID (KHxx)"
             },
             L"Add student"
         );
@@ -1021,6 +1078,7 @@ void selectPerson() {
     string name;
     string email;
     wstring date;
+    wstring faculty;
 
     if (page == Page::Students) {
         const Student* s = students->FindByID(id);
@@ -1031,6 +1089,7 @@ void selectPerson() {
         name = s->GetFullName();
         email = s->GetEmail();
         date = W(s->GetDateOfBirth().to_string());
+        faculty = facultyText(s->GetFacultyID());
     }
     else {
         const Teacher* t = teachers->FindByID(id);
@@ -1048,7 +1107,7 @@ void selectPerson() {
 
     set(input[0], W(id));
 
-    for (int i = 1; i < 6; ++i) {
+    for (int i = 1; i < 7; ++i) {
         set(input[i], L"");
     }
 
@@ -1072,6 +1131,7 @@ void selectPerson() {
         L"Selected: " + W(name) +
         L" | DOB: " + date +
         L" | Email: " + W(email) +
+        (faculty.empty() ? L"" : L" | Faculty: " + faculty) +
         L". Empty fields keep old values."
     );
 }
@@ -1192,10 +1252,18 @@ void apply() {
 
             string name = val(1);
             string email = val(5);
+            string facultyId = val(6);
 
             if (!name.empty()) noPipe(name);
             if (!email.empty()) noPipe(email);
 
+            if (!facultyId.empty()) {
+                noPipe(facultyId);
+
+                if (!faculties->FindByID(facultyId)) {
+                    throw runtime_error("Faculty not found");
+                }
+            }
 
             Student previous = *s;
 
@@ -1205,6 +1273,9 @@ void apply() {
 
                 if (!email.empty())
                     s->SetEmail(email);
+
+                if (!facultyId.empty())
+                    s->SetFacultyID(facultyId);
 
                 students->SaveToFile();
             }
@@ -1217,10 +1288,16 @@ void apply() {
             string id = val(0);
             string name = val(1);
             string email = val(5);
+            string facultyId = val(6);
 
             noPipe(id);
             noPipe(name);
             noPipe(email);
+            noPipe(facultyId);
+
+            if (!faculties->FindByID(facultyId)) {
+                throw runtime_error("Faculty not found");
+            }
 
             unique_ptr<Student> p(
                 new Student(
@@ -1228,7 +1305,8 @@ void apply() {
                     integer(2),
                     integer(3),
                     integer(4),
-                    email
+                    email,
+                    facultyId
                 )
             );
 
