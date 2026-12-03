@@ -7,6 +7,7 @@
 #include "managers/SubjectManager.h"
 #include "managers/Manager.h"
 #include <string>
+#include <vector>
 
 using namespace std;
 
@@ -35,4 +36,7 @@ private:
         const CourseSectionManager& sections,
         const SubjectManager& subjects
     ) const;
+
+    // K dang ky co diem tong ket cao nhat cua mot lop hoc phan, xep tu cao xuong thap.
+    vector<const Enrollment*> GetTopK(const string& CourseSectionID, int K) const;
 };

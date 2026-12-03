@@ -25,6 +25,7 @@ add_library(student_core STATIC
     src/managers/StudentManager.cpp
     src/managers/SubjectManager.cpp
     src/managers/TeacherManager.cpp
+    src/services/SchoolService.cpp
 )
 
 target_include_directories(student_core PUBLIC include)
@@ -34,6 +35,7 @@ if(WIN32)
     add_executable(student_management WIN32
         src/main.cpp
         src/ui/App.cpp
+        src/ui/Controls.cpp
     )
 
     target_compile_definitions(student_management PRIVATE UNICODE _UNICODE)
@@ -51,4 +53,11 @@ target_link_libraries(student_manager_tests PRIVATE student_core)
 
 if(MINGW)
     target_link_options(student_manager_tests PRIVATE -static)
+endif()
+
+# Test cho SchoolService: phan quyen, sua diem, dang ky hoc, hoc bong (MinHeap).
+add_executable(school_service_tests test_school_service.cpp)
+target_link_libraries(school_service_tests PRIVATE student_core)
+if(MINGW)
+    target_link_options(school_service_tests PRIVATE -static)
 endif()

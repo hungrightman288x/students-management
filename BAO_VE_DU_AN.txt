@@ -1,0 +1,725 @@
+==========================================================================
+                TỔNG QUAN DỰ ÁN QUẢN LÝ SINH VIÊN — TÀI LIỆU ÔN BẢO VỆ
+==========================================================================
+
+Mục lục
+  1. Dự án làm gì
+  2. Kiến trúc 3 lớp (câu hỏi chắc chắn bị hỏi)
+  3. Cấu trúc thư mục
+  4. Dữ liệu và định dạng file
+  5. Models (nhắc qua)
+  6. Manager<T> và các Manager khác (nhắc qua)
+  7. EnrollmentManager (KỸ)
+  8. MinHeap — cấu trúc dữ liệu tự cài (KỸ)
+  9. SchoolService — lớp nghiệp vụ (KỸ)
+ 10. Controls — tiện ích giao diện Win32 (KỸ)
+ 11. App.cpp và main.cpp — giao diện (nhắc qua)
+ 12. Luồng chạy của vài thao tác tiêu biểu
+ 13. Test
+ 14. Điểm yếu đã biết và cách trả lời
+ 15. Câu hỏi hay gặp khi bảo vệ
+
+
+==========================================================================
+1. DỰ ÁN LÀM GÌ
+==========================================================================
+
+Ứng dụng desktop Windows (C++17, Win32 API, không dùng framework) để quản lý
+sinh viên, giáo viên, môn học, lớp học phần, đăng ký học và điểm. Dữ liệu lưu
+trong các file .txt ở thư mục data/.
+
+Có 3 vai trò:
+  - STUDENT : xem hồ sơ mình, lớp mình đã đăng ký, điểm của mình. Chỉ đọc.
+  - TEACHER : xem/sửa hồ sơ mình (tên, email), xem lớp mình dạy,
+              mở một lớp để xem danh sách sinh viên và NHẬP ĐIỂM.
+  - ADMIN   : thêm/sửa sinh viên, giáo viên; thêm môn học, lớp học phần;
+              đăng ký sinh viên vào lớp; xem toàn bộ điểm (không sửa được);
+              xem danh sách xét HỌC BỔNG (top 5 mỗi khoa).
+
+Điểm tổng kết = chuyên cần * 0.1 + giữa kỳ * 0.3 + cuối kỳ * 0.6
+(tính trong Grade::CalculateTotal, mỗi điểm phải nằm trong 0..10).
+
+
+==========================================================================
+2. KIẾN TRÚC 3 LỚP
+==========================================================================
+
+    +-------------------------------------------------------------+
+    |  GIAO DIỆN (Presentation)                                   |
+    |  src/ui/App.cpp, src/ui/Controls.cpp, src/main.cpp          |
+    |  - vẽ màn hình, đọc ô nhập, gọi SchoolService, hiện kết quả |
+    +-----------------------------+-------------------------------+
+                                  | chỉ gọi hàm của SchoolService
+                                  v
+    +-------------------------------------------------------------+
+    |  NGHIỆP VỤ (Business)                                       |
+    |  src/services/SchoolService.cpp                             |
+    |  - đăng nhập, PHÂN QUYỀN, kiểm tra dữ liệu, rollback,       |
+    |    xét học bổng, quyết định ai được xem gì                  |
+    +-----------------------------+-------------------------------+
+                                  | dùng các Manager
+                                  v
+    +-------------------------------------------------------------+
+    |  DỮ LIỆU (Data access)                                      |
+    |  src/managers/*.cpp  (+ src/models/*.cpp là đối tượng)      |
+    |  - giữ danh sách trong bộ nhớ, đọc/ghi file .txt            |
+    +-------------------------------------------------------------+
+
+Quy tắc: phụ thuộc chỉ đi MỘT CHIỀU, từ trên xuống.
+  - UI không đọc/ghi file, không tự kiểm tra quyền.
+  - Service không biết gì về cửa sổ, nút bấm (không có HWND, MessageBox).
+  - Manager không biết ai đang đăng nhập.
+
+Bằng chứng tách lớp thật: CMakeLists.txt build "student_core" (models +
+managers + service) thành thư viện riêng. Test (test_school_service.cpp)
+dùng thư viện này, KHÔNG cần giao diện vẫn test được toàn bộ nghiệp vụ.
+
+Models (Student, Teacher, ...) là đối tượng dữ liệu đi xuyên qua các lớp —
+UI nhận về con trỏ const tới model để hiển thị. Đây là cách làm bình thường.
+
+Chỗ UI còn so vai trò (role) chỉ để chọn menu, trang, cột nào hiển thị —
+đó là việc của giao diện. Quyết định "được phép hay không" luôn nằm ở Service
+(UI có lỡ gọi sai thì Service vẫn throw).
+
+
+==========================================================================
+3. CẤU TRÚC THƯ MỤC
+==========================================================================
+
+include/ , src/       header (.h) và mã nguồn (.cpp) chia theo cùng thư mục
+  models/             Account, Student, Teacher, Faculty, Subject,
+                      CourseSection, Enrollment, Grade, Date, Role
+  managers/           Manager<T> (template) + 7 manager cụ thể
+  services/           SchoolService
+  ds/                 MinHeap.h (cấu trúc dữ liệu tự cài)
+  ui/                 App (màn hình), Controls (tiện ích Win32)
+src/main.cpp          WinMain — điểm vào chương trình
+data/*.txt            dữ liệu
+test.cpp              test StudentManager (34 test)
+test_school_service.cpp  test SchoolService (48 test)
+CMakeLists.txt        cấu hình build
+
+
+==========================================================================
+4. DỮ LIỆU VÀ ĐỊNH DẠNG FILE
+==========================================================================
+
+Mỗi dòng một bản ghi, các trường ngăn cách bằng dấu '|'.
+
+  faculty.txt          KH01|Cong nghe thong tin
+  students.txt         SV001|Ho ten|ngay|thang|nam|email|KH01
+  teachers.txt         GV001|Ho ten|ngay|thang|nam|email
+  subjects.txt         MH001|Ten mon|so_tin_chi
+  course_sections.txt  LHP001|MH001|GV002|suc_chua|si_so
+  enrollments.txt      DK001|SV001|LHP001|ngay|thang|nam|chuyen_can|giua_ky|cuoi_ky
+  accounts.txt         username|password|STUDENT/TEACHER/ADMIN
+
+Quy ước mã: SVxxx, GVxxx, KHxx, MHxxx, LHPxxx, DKxxx (constructor của model
+kiểm tra, sai thì throw invalid_argument).
+
+Tài khoản sinh viên/giáo viên: username = mã SV/GV, nhờ vậy từ tài khoản
+tìm ra được hồ sơ (Account::GetID() == Student::GetID()).
+
+Thứ tự nạp file (vì có phụ thuộc khoá ngoại):
+  faculty -> students (cần khoa)
+  teachers, subjects -> course_sections (cần môn + giáo viên)
+  students + course_sections -> enrollments
+  accounts
+Mỗi manager khi nạp sẽ kiểm tra mã tham chiếu có tồn tại không; sai thì
+throw và app báo "Cannot load data".
+
+Dữ liệu mẫu hiện có: 10 khoa, 130 sinh viên, 30 giáo viên, 30 môn,
+50 lớp, khoảng 480 đăng ký, khoảng 160 tài khoản.
+
+
+==========================================================================
+5. MODELS (nhắc qua)
+==========================================================================
+
+Mỗi model là một class đơn giản: thuộc tính private + getter/setter, kiểm tra
+dữ liệu trong constructor/setter (throw nếu sai).
+
+  Account       username, password, role. CheckPassword so sánh chuỗi.
+  Student       mã, tên, ngày sinh (Date), email, mã khoa.
+  Teacher       mã, tên, ngày sinh, email.
+  Faculty       mã khoa, tên khoa.
+  Subject       mã môn, tên, số tín chỉ.
+  CourseSection mã lớp, mã môn, mã GV, sức chứa (MaxStudents), sĩ số
+                (StudentNumber). Increase/DecreaseStudentNumber.
+  Enrollment    mã đăng ký, mã SV, mã lớp, ngày đăng ký, Grade.
+  Grade         3 điểm thành phần + Total, tự tính lại Total mỗi lần set.
+  Date          ngày/tháng/năm, kiểm tra ngày hợp lệ (có tính tháng 2).
+  Role          enum STUDENT, TEACHER, ADMIN.
+
+Mọi model đều có GetID() — đây là "hợp đồng" mà Manager<T> cần.
+
+
+==========================================================================
+6. MANAGER<T> VÀ CÁC MANAGER KHÁC (nhắc qua)
+==========================================================================
+
+Manager<T> (include/managers/Manager.h) — template dùng chung:
+  - Lưu: unordered_map<string, T*> List   (key = mã, value = con trỏ)
+    -> tìm theo mã O(1) trung bình.
+  - Add(T*)      : thêm, trùng mã thì trả false.
+  - Remove(T*)   : xoá khỏi map VÀ delete đối tượng.
+  - Update(const T&), FindByID(id), GetAll(), PrintAll/PrintByID (console).
+  - Manager SỞ HỮU các con trỏ: destructor delete hết.
+  - Cấm copy (= delete) để tránh 2 manager cùng delete một đối tượng
+    (double free).
+  - Hàm template viết trong Manager.cpp nên cuối file phải "explicit
+    instantiation" (template class Manager<Student>; ...) để linker tìm thấy.
+
+7 manager con kế thừa Manager<T>, mỗi cái thêm:
+  - constructor nhận tên file -> gọi LoadFromFile()
+  - LoadFromFile(): đọc từng dòng, bỏ '\r' cuối dòng (file kiểu Windows),
+    bỏ dòng trống, tách bằng getline(row, x, '|'), stoi/stof với tham số
+    pos để chắc chắn đọc HẾT chuỗi ("20abc" bị từ chối chứ không thành 20),
+    kiểm tra khoá ngoại, Add() — trùng mã thì delete rồi throw.
+  - SaveToFile(): ghi lại TOÀN BỘ file từ bộ nhớ. Mở file lỗi thì throw.
+  - AccountManager có thêm Login(username, password).
+
+
+==========================================================================
+7. ENROLLMENTMANAGER (KỸ)
+   src/managers/EnrollmentManager.cpp
+==========================================================================
+
+Kế thừa Manager<Enrollment>. Có 4 phần: LoadFromFile, ViewStudentGrades,
+GetTopK, SaveToFile.
+
+--------------------------------------------------------------------------
+7.1 Constructor
+--------------------------------------------------------------------------
+  EnrollmentManager(fileName, const StudentManager&, const CourseSectionManager&)
+
+Nhận tham chiếu tới StudentManager và CourseSectionManager vì khi nạp phải
+kiểm tra mã SV và mã lớp có tồn tại không. Đó là lý do SchoolService::Load
+phải tạo students và sections TRƯỚC enrollments.
+
+--------------------------------------------------------------------------
+7.2 LoadFromFile — phần "lạ" nằm ở đây
+--------------------------------------------------------------------------
+Mỗi dòng có 9 trường. Các bước:
+
+  (1) Bỏ '\r', bỏ dòng trống.
+  (2) Tách 9 trường bằng getline(row, x, '|'). Trường cuối đọc bằng
+      getline(row, FinalText) (không có dấu '|') rồi kiểm tra
+      FinalText.find('|') == npos -> đảm bảo KHÔNG có trường thứ 10.
+  (3) stoi cho ngày/tháng/năm, stof cho 3 điểm, kèm biến *End:
+          int Day = stoi(DayText, &DayEnd);
+          if (DayEnd != DayText.size()) -> throw
+      stoi ghi vào DayEnd số ký tự đã đọc được. Nếu không bằng độ dài
+      chuỗi nghĩa là còn ký tự thừa ("12x").
+  (4) isfinite(): chặn "nan", "inf" — stof chấp nhận các chuỗi này,
+      và NaN lại lọt qua phép so sánh 0..10 của Grade (vì mọi so sánh với
+      NaN đều false).
+  (5) Kiểm tra SV tồn tại, lớp tồn tại.
+  (6) CHỐNG ĐĂNG KÝ TRÙNG bằng set<pair<string,string>> StudentSections:
+          pair = (mã SV, mã lớp)
+      set tự sắp xếp và không cho phần tử trùng; tìm kiếm O(log n).
+      Nếu cặp (SV, lớp) đã có -> sinh viên đăng ký 2 lần cùng lớp -> throw.
+      Dùng pair vì "trùng" được định nghĩa trên 2 trường cùng lúc.
+  (7) CHỐNG VƯỢT SỨC CHỨA bằng unordered_map<string,int> SectionCounts:
+          mã lớp -> số đăng ký đã đọc được trong file
+      Nếu SectionCounts[lớp] >= MaxStudents -> throw.
+      Lưu ý: đếm số dòng thật trong file, KHÔNG dùng con số sĩ số ghi
+      trong course_sections.txt (con số đó có thể bị sai lệch).
+      SectionCounts[x] với x chưa có thì unordered_map tự tạo giá trị 0.
+  (8) new Enrollment(...) — constructor tự kiểm tra mã DKxxx, Date kiểm tra
+      ngày, Grade kiểm tra điểm 0..10.
+  (9) Add() trả false (trùng mã DK) -> delete rồi throw (tránh rò bộ nhớ).
+ (10) Sau vòng lặp: file.bad() -> lỗi đọc đĩa.
+
+Câu hỏi dễ gặp: "Sao không dùng vector để kiểm tra trùng?" -> vector phải
+duyệt hết O(n) mỗi dòng, tổng O(n^2). set là O(log n), unordered_map O(1).
+
+--------------------------------------------------------------------------
+7.3 GetTopK(CourseSectionID, K) — K đăng ký điểm cao nhất của một lớp
+--------------------------------------------------------------------------
+  - So sánh bằng hàm LowerTotal(a, b): a "nhỏ hơn" b nếu tổng kết thấp hơn;
+    bằng điểm thì mã đăng ký LỚN hơn bị coi là nhỏ hơn -> kết quả luôn cố
+    định giữa các lần chạy (unordered_map duyệt không theo thứ tự).
+  - Duyệt mọi đăng ký của lớp, mỗi cái gọi PushTopK(heap, K, e, LowerTotal).
+  - Cuối cùng SortDescending(heap, LowerTotal) -> cao xuống thấp.
+  - Độ phức tạp O(n log K) thay vì sort cả lớp O(n log n).
+  - Chi tiết MinHeap xem mục 8.
+  - Ghi chú: hiện app chưa gọi GetTopK (trang Học bổng dùng thuật toán
+    tương tự trong SchoolService). Nếu bị hỏi: "đây là hàm tiện ích của
+    manager, cùng kỹ thuật với phần học bổng".
+
+--------------------------------------------------------------------------
+7.4 SaveToFile
+--------------------------------------------------------------------------
+  - ofstream mở file (chế độ mặc định XOÁ nội dung cũ), ghi lại mọi đăng ký.
+  - Mở lỗi -> throw. Ghi xong flush(), nếu !file -> throw.
+  - Service bắt các exception này để rollback (mục 9.6).
+
+--------------------------------------------------------------------------
+7.5 ViewStudentGrades — mã cũ thời bản console
+--------------------------------------------------------------------------
+In điểm của sinh viên ra cout. App Win32 KHÔNG dùng hàm này (trang điểm
+dùng SchoolService::GetVisibleEnrollments). Nếu bị hỏi: "là phần còn lại từ
+bản console, bản giao diện đã chuyển logic này lên Service".
+
+
+==========================================================================
+8. MINHEAP — CẤU TRÚC DỮ LIỆU TỰ CÀI (KỸ)
+   include/ds/MinHeap.h
+==========================================================================
+
+Mục đích: lấy K phần tử LỚN NHẤT trong n phần tử mà không cần sắp xếp
+toàn bộ. Dùng cho GetTopK (mục 7.3) và xét học bổng (mục 9.7).
+
+Min heap trên mảng: phần tử nhỏ nhất ở a[0]; nút i có con 2i+1 và 2i+2;
+cha luôn <= con.
+
+Các hàm (đều là template, so sánh bằng con trỏ hàm Less):
+  exchange(a, b)                 hoán đổi 2 phần tử.
+  MinHeapify(a, n, i, Less)      "vun đống" tại nút i: so i với 2 con,
+                                 nếu con nhỏ hơn thì đổi chỗ rồi đệ quy
+                                 xuống. O(log n).
+  MinHeap(a, n, Less)            xây heap: gọi MinHeapify từ n/2-1 về 0.
+                                 O(n).
+  PushTopK(heap, K, x, Less)     ý tưởng chính:
+       - heap chưa đủ K phần tử: push_back; vừa đủ K thì xây heap 1 lần.
+       - đã đủ K: heap[0] là phần tử NHỎ NHẤT trong K phần tử tốt nhất.
+         Nếu x lớn hơn heap[0] -> thay heap[0] bằng x rồi MinHeapify(0).
+         Ngược lại bỏ qua x.
+       -> luôn giữ đúng K phần tử lớn nhất đã gặp. Mỗi lần O(log K).
+  SortDescending(heap, Less)     heap sort với min heap: mỗi lượt đổi
+                                 heap[0] (nhỏ nhất) ra cuối mảng rồi vun lại
+                                 phần còn lại -> cuối cùng mảng giảm dần.
+                                 Gọi MinHeap trước phòng trường hợp chưa đủ
+                                 K phần tử (khi đó heap chưa được xây).
+
+Tại sao MIN heap mà lại lấy phần tử LỚN NHẤT?
+  Vì cần biết nhanh "phần tử kém nhất trong top K" để quyết định có loại nó
+  ra không. Min heap cho phần tử đó ở a[0] với chi phí O(1).
+
+Độ phức tạp tổng: O(n log K) thời gian, O(K) bộ nhớ.
+So với sort toàn bộ: O(n log n). Với K = 5 thì gần như O(n).
+
+
+==========================================================================
+9. SCHOOLSERVICE — LỚP NGHIỆP VỤ (KỸ)
+   include/services/SchoolService.h, src/services/SchoolService.cpp
+==========================================================================
+
+--------------------------------------------------------------------------
+9.1 Vai trò và dữ liệu bên trong
+--------------------------------------------------------------------------
+Là "cửa duy nhất" UI dùng để làm việc với dữ liệu. App.cpp chỉ có một
+biến toàn cục: SchoolService school;
+
+Thuộc tính:
+  unique_ptr<FacultyManager> faculties;  ... (7 manager)
+  Account* current = nullptr;            tài khoản đang đăng nhập
+
+unique_ptr: Service sở hữu các manager, tự giải phóng khi Service bị huỷ,
+không cần viết destructor. Dùng con trỏ (thay vì đối tượng thường) vì
+manager phải tạo TRONG hàm Load() theo đúng thứ tự, và constructor của
+manager cần tham số (tên file, manager khác).
+
+Copy constructor/operator= bị delete: Service giữ con trỏ current trỏ vào
+dữ liệu của chính nó, copy sẽ làm hỏng điều đó.
+
+Mọi lỗi đều được báo bằng throw (runtime_error / invalid_argument).
+UI bắt bằng try/catch trong windowProc và hiện MessageBox.
+
+--------------------------------------------------------------------------
+9.2 Các hàm kiểm tra dùng chung (private)
+--------------------------------------------------------------------------
+  RequireLoaded()   chưa Load dữ liệu thì throw.
+  RequireRole(r)    chưa đăng nhập hoặc sai vai trò thì throw
+                    "Operation not allowed". Mọi hàm admin gọi
+                    RequireRole(ADMIN) ở dòng đầu.
+  CheckField(s)     chuỗi rỗng hoặc chứa '|', '\r', '\n' thì throw.
+                    Lý do: file dùng '|' và xuống dòng làm dấu phân cách;
+                    nếu cho nhập "Nguyen|Van" thì lần nạp sau file hỏng.
+
+--------------------------------------------------------------------------
+9.3 Nạp dữ liệu, đăng nhập
+--------------------------------------------------------------------------
+  Load(dataDir)   tạo 7 manager theo thứ tự phụ thuộc (mục 4). Đặt
+                  current = nullptr.
+  Login(u, p)     AccountManager::Login kiểm tra mật khẩu. Thêm kiểm tra:
+                  tài khoản STUDENT/TEACHER phải có hồ sơ tương ứng, nếu
+                  không thì từ chối (tránh đăng nhập xong không có gì hiện).
+  Logout()        current = nullptr.
+  CurrentUser()   trả về const Account* (UI chỉ đọc).
+
+--------------------------------------------------------------------------
+9.4 Đọc dữ liệu theo vai trò ("ai được xem gì")
+--------------------------------------------------------------------------
+  Faculties(), Students(), ... trả về const Manager& -> UI chỉ đọc được,
+  không sửa được (const). Dùng để tra tên theo mã và cho các trang admin.
+
+  GetVisibleSections()
+     ADMIN   : mọi lớp
+     TEACHER : lớp có TeacherId == mã giáo viên đang đăng nhập
+     STUDENT : lớp mà sinh viên có đăng ký. Cách làm: duyệt enrollments
+               MỘT lần, gom mã lớp vào unordered_set, rồi lọc lớp bằng
+               set.count() O(1). (Nếu gọi IsStudentInSection cho từng lớp
+               thì O(số lớp * số đăng ký).)
+     Kết quả sắp xếp theo mã (SortById) cho dễ đọc.
+
+  GetVisibleEnrollments(sectionId = "")
+     ADMIN   : mọi đăng ký (lọc theo lớp nếu có sectionId)
+     TEACHER : BẮT BUỘC có sectionId và phải là lớp mình dạy
+               (gọi CheckTeachesSection), nếu không thì throw.
+     STUDENT : chỉ đăng ký của chính mình.
+
+  IsStudentInSection(sv, lop)  dùng khi đăng ký để chặn đăng ký trùng.
+
+--------------------------------------------------------------------------
+9.5 Chức năng giáo viên
+--------------------------------------------------------------------------
+  CheckTeachesSection(lop)       phải là TEACHER và lớp đó phải do mình dạy.
+  FindGradableEnrollment(lop, dk)  (private) CheckTeachesSection + đăng ký
+                                 tồn tại + đăng ký thuộc đúng lớp đó.
+                                 Chặn trường hợp giáo viên dạy lớp A nhưng
+                                 gửi mã đăng ký của lớp B.
+  GetEnrollmentForGrading(lop, dk) dùng khi chọn 1 sinh viên để hiện điểm
+                                 lên ô nhập.
+  UpdateGrade(lop, dk, cc, gk, ck)
+       1) FindGradableEnrollment  (cùng quy tắc với hàm trên -> 1 chỗ)
+       2) isfinite cả 3 điểm
+       3) Tạo Grade mới TRƯỚC: nếu điểm sai, constructor Grade throw và
+          điểm cũ chưa bị đụng tới.
+       4) Gán điểm mới, SaveToFile; lỗi thì gán lại điểm cũ (rollback).
+  UpdateMyTeacherProfile(ten, email)  ô trống = giữ giá trị cũ.
+
+Admin KHÔNG sửa được điểm (UpdateGrade đòi TEACHER) — phân quyền đúng
+nghiệp vụ: ai dạy người đó chấm.
+
+--------------------------------------------------------------------------
+9.6 Chức năng admin và cơ chế ROLLBACK (khôi phục khi lỗi)
+--------------------------------------------------------------------------
+Vấn đề: dữ liệu nằm ở 2 nơi — bộ nhớ và file. Nếu sửa bộ nhớ thành công mà
+ghi file lỗi (file bị khoá, chỉ đọc...) thì 2 nơi lệch nhau: màn hình thấy
+có, mở lại app thì mất. Nên mọi thao tác ghi đều theo nguyên tắc:
+"ghi file lỗi thì bộ nhớ trở về như cũ, rồi báo lỗi".
+
+  Sửa (UpdateStudent, UpdateTeacher, UpdateMyTeacherProfile, UpdateGrade):
+       Student previous = *s;          // chép bản cũ
+       try { sửa; SaveToFile(); }
+       catch (...) { *s = previous; throw; }   // trả lại, ném lỗi tiếp
+
+  Thêm (AddStudent, AddTeacher, AddSubject, AddSection) dùng chung
+  template AddAndSave(manager, unique_ptr<T> item, thông báo trùng):
+       manager.Add(item)  -> trùng mã thì throw
+       item.release()     -> từ đây manager sở hữu đối tượng
+       try { manager.SaveToFile(); }
+       catch (...) { manager.Remove(added); throw; }
+  Dùng unique_ptr + make_unique: nếu throw TRƯỚC khi manager nhận đối
+  tượng thì unique_ptr tự delete -> không rò bộ nhớ.
+  "throw;" (không kèm gì) = ném lại đúng exception gốc cho UI hiện.
+
+  RegisterEnrollment(dk, sv, lop, ngay, thang, nam):
+       Kiểm tra: admin, các trường hợp lệ, SV tồn tại, lớp tồn tại,
+       chưa đăng ký lớp này, lớp chưa đầy (sĩ số < sức chứa).
+       Thêm đăng ký + tăng sĩ số, rồi phải ghi 2 FILE:
+            enrollments.txt rồi course_sections.txt
+       Lỗi ở bất kỳ file nào: gỡ đăng ký, giảm sĩ số lại. Nếu
+       enrollments.txt đã ghi xong mà file thứ 2 lỗi thì ghi lại
+       enrollments.txt theo bộ nhớ cũ để 2 file không lệch nhau
+       (biến enrollmentsSaved cho biết file 1 đã ghi chưa).
+
+  Giới hạn (nếu bị hỏi): nếu chính lần ghi lại để khôi phục cũng lỗi, hoặc
+  mất điện giữa lúc ghi, file vẫn có thể lệch. Giải pháp triệt để là ghi ra
+  file tạm rồi đổi tên (atomic rename) hoặc dùng cơ sở dữ liệu có
+  transaction — ngoài phạm vi đồ án.
+
+--------------------------------------------------------------------------
+9.7 Xét học bổng — GetScholarshipCandidates(maKhoa, K = 5)
+--------------------------------------------------------------------------
+Chỉ ADMIN. Trả về vector<ScholarshipResult> {student, average, credits}.
+
+  Bước 1 — gom điểm theo sinh viên:
+       unordered_map<string, pair<double,int>> sums
+           mã SV -> (tổng [điểm tổng kết * tín chỉ], tổng tín chỉ)
+       Duyệt mọi đăng ký: chỉ lấy SV thuộc khoa; từ đăng ký -> lớp -> môn
+       -> số tín chỉ; cộng dồn.
+  Bước 2 — điểm trung bình CÓ TRỌNG SỐ TÍN CHỈ:
+       average = tổng(điểm * tín chỉ) / tổng tín chỉ
+       Ví dụ: Toán 9 điểm 3 tín chỉ, Lý 8 điểm 2 tín chỉ
+              -> (27 + 16) / 5 = 8.6   (trung bình thường sẽ là 8.5)
+       Sinh viên chưa học tín chỉ nào thì bỏ qua.
+  Bước 3 — lấy top K bằng MinHeap (PushTopK) rồi SortDescending (mục 8).
+  So sánh LowerAverage: điểm thấp hơn là "nhỏ hơn"; bằng điểm thì ai học
+  ÍT tín chỉ hơn xếp sau; vẫn bằng thì mã SV lớn hơn xếp sau
+  -> kết quả cố định, công bằng (học nhiều tín chỉ hơn được ưu tiên).
+
+Dùng double khi cộng dồn để giảm sai số làm tròn của float.
+
+
+==========================================================================
+10. CONTROLS — TIỆN ÍCH GIAO DIỆN WIN32 (KỸ)
+    include/ui/Controls.h, src/ui/Controls.cpp
+==========================================================================
+
+Mục đích: gom các hàm Win32 "thô" (dài, khó đọc) thành hàm ngắn để
+App.cpp chỉ tập trung vào màn hình. KHÔNG chứa nghiệp vụ. Tất cả nằm trong
+namespace ui để không đụng tên với chỗ khác (App.cpp dùng
+"using namespace ui;").
+
+--------------------------------------------------------------------------
+10.1 Đổi chuỗi: W() và U()
+--------------------------------------------------------------------------
+Vấn đề: dữ liệu và logic dùng string (UTF-8). Win32 bản Unicode (các hàm
+đuôi W như SetWindowTextW) dùng wstring (UTF-16, wchar_t). Phải đổi qua
+lại để hiện được tiếng Việt có dấu.
+
+  wstring W(const string& s)   UTF-8  -> UTF-16  (để hiện lên cửa sổ)
+  string  U(const wstring& s)  UTF-16 -> UTF-8   (đọc ô nhập về)
+
+Cách làm "gọi 2 lần" của MultiByteToWideChar:
+  Lần 1 truyền buffer nullptr -> hàm trả về số ký tự cần (n), tính cả ký
+        tự kết thúc '\0' vì truyền độ dài -1 (= chuỗi kết thúc bằng 0).
+  Tạo wstring v(n) rồi gọi lần 2 để ghi thật vào &v[0].
+  v.pop_back() bỏ ký tự '\0' thừa ở cuối.
+  W(): nếu n == 0 (chuỗi không phải UTF-8 hợp lệ) thì chép thô từng byte
+  để vẫn hiện được gì đó thay vì rỗng.
+U() làm ngược lại với WideCharToMultiByte.
+
+--------------------------------------------------------------------------
+10.2 Control cơ bản
+--------------------------------------------------------------------------
+  ReadText(h)   đọc chữ trong ô nhập: GetWindowTextLengthW lấy độ dài n,
+                tạo buffer n+1 (chỗ cho '\0'), GetWindowTextW, rồi
+                resize(n) bỏ '\0'.
+  SetText(h, s) SetWindowTextW.
+  Show(h, b)    ShowWindow SW_SHOW / SW_HIDE.
+  MakeControl(parent, font, cls, text, x, y, w, h, id, style, extra)
+                Tạo một control con bằng CreateWindowExW:
+                  cls   loại control: L"BUTTON", L"EDIT", L"STATIC",
+                        WC_LISTVIEWW (bảng)
+                  style luôn có WS_CHILD | WS_VISIBLE, cộng thêm style riêng
+                  id    truyền qua tham số HMENU — với cửa sổ con Windows
+                        dùng chỗ này làm MÃ CONTROL. Khi bấm nút, Windows
+                        gửi WM_COMMAND kèm mã này, App.cpp dựa vào đó biết
+                        nút nào được bấm. Ép kiểu (HMENU)(INT_PTR)id.
+                Sau đó gửi WM_SETFONT để đặt font.
+
+--------------------------------------------------------------------------
+10.3 ListView dạng bảng
+--------------------------------------------------------------------------
+ListView (style LVS_REPORT) là control bảng có cột của Windows.
+
+  AddColumn(list, i, ten, rong)
+        điền struct LVCOLUMNW: mask cho biết trường nào có giá trị
+        (LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM), rồi ListView_InsertColumn.
+  AddRow(list, cells)
+        Ô đầu tiên (cột 0) phải chèn bằng ListView_InsertItem với LVITEMW;
+        các ô còn lại (cột 1..n) đặt bằng ListView_SetItemText — đây là cách
+        ListView tổ chức: mỗi dòng là một "item", các cột sau là "subitem".
+        iItem = số dòng hiện có -> thêm vào cuối.
+  ClearListView(list)
+        xoá hết dòng, rồi xoá cột 0 lặp lại cho tới khi hết cột
+        (ListView_DeleteColumn trả FALSE khi không còn cột).
+        Cần xoá cột vì mỗi trang có bộ cột khác nhau.
+  SelectedRow(list)
+        ListView_GetNextItem(list, -1, LVNI_SELECTED): tìm dòng được chọn
+        đầu tiên từ đầu bảng; -1 nếu chưa chọn.
+
+ListView chỉ lưu chữ, không lưu mã đối tượng. Vì vậy App.cpp giữ thêm
+vector<string> rowIds song song: dòng i trong bảng <-> rowIds[i] là mã
+(SV001, DK005...). Khi người dùng chọn dòng, picked() trả rowIds[dòng].
+
+--------------------------------------------------------------------------
+10.4 Đổi số
+--------------------------------------------------------------------------
+  FormatScore(x)  swprintf "%.2f" -> L"8.40" (luôn 2 chữ số thập phân).
+  ParseInt(s)     stoi(s, &n); nếu n != s.size() (còn ký tự thừa, ví dụ
+                  "12a") thì throw. stoi tự throw nếu chuỗi rỗng/không
+                  phải số/quá lớn.
+  ParseScore(s)   như trên với stof, thêm: isfinite (chặn "nan", "inf")
+                  và phải trong 0..10.
+Các hàm này throw -> windowProc bắt -> MessageBox báo lỗi cho người dùng.
+
+Kiểm tra ở UI (ParseScore) chỉ để báo lỗi sớm cho người dùng; Service và
+Grade vẫn kiểm tra lại — không tin dữ liệu từ tầng trên.
+
+
+==========================================================================
+11. APP.CPP VÀ MAIN.CPP — GIAO DIỆN (nhắc qua)
+==========================================================================
+
+main.cpp
+  WinMain: điểm vào của chương trình Windows có giao diện (thay cho main).
+  UseProjectDirectory(): từ vị trí file .exe đi ngược lên tối đa 4 thư mục
+  cha để tìm thư mục có data/students.txt rồi đặt làm thư mục làm việc ->
+  chạy exe ở gốc dự án hay trong build/ đều đọc đúng data/.
+  Sau đó gọi RunApplication.
+
+App.cpp
+  RunApplication: đăng ký lớp cửa sổ (RegisterClassExW), tạo cửa sổ, vòng
+  lặp thông điệp GetMessage/TranslateMessage/DispatchMessage.
+
+  windowProc — Windows gọi hàm này cho mọi sự kiện:
+    WM_CREATE   tạo control, hiện màn hình đăng nhập, school.Load("data").
+    WM_COMMAND  bấm nút -> onCommand(id). Bọc try/catch -> MessageBox.
+    WM_NOTIFY   sự kiện của ListView (chọn dòng, double-click).
+    WM_ERASEBKGND, WM_CTLCOLORSTATIC  tô màu nền, màu chữ.
+    WM_DESTROY  giải phóng font/brush, thoát.
+
+  Một cửa sổ duy nhất, các "trang" vẽ lại trên cùng control:
+    - 1 tiêu đề, 1 ListView, 8 ô nhập + 8 nhãn, các nút menu bên trái,
+      nút Save/Apply, Refresh, Back, Logout.
+    - enum Page (Profile, Classes, Grades, Students, ...).
+    - enter(page): xoá bảng, gọi showXxx() tương ứng để vẽ cột + dòng.
+    - configure(nhãn, tênNút): hiện đúng số ô nhập cần cho trang đó.
+    - navPages()/navSetup(): menu bên trái khác nhau theo vai trò.
+    - apply(): nút Save -> đọc ô nhập (val/integer/decimal) -> gọi hàm
+      Service tương ứng -> vẽ lại trang -> "Saved successfully."
+    - Giáo viên: double-click một lớp -> trang điểm của lớp đó
+      (activeClass); chọn một sinh viên -> điểm hiện lên ô nhập.
+    - Admin chọn một sinh viên/giáo viên -> chế độ sửa (editingPerson):
+      ô mã bị khoá, ô trống = giữ giá trị cũ.
+
+  Các biến toàn cục nằm trong namespace {} (không tên) -> chỉ thấy được
+  trong App.cpp.
+
+
+==========================================================================
+12. LUỒNG CHẠY CỦA VÀI THAO TÁC TIÊU BIỂU
+==========================================================================
+
+A. Giáo viên nhập điểm
+   bấm Save -> WM_COMMAND -> onCommand(APPLY) -> apply()
+   -> picked() lấy mã DK của dòng đang chọn
+   -> decimal(0..2) = ParseScore(ô nhập)          [UI kiểm tra định dạng]
+   -> school.UpdateGrade(activeClass, dk, cc, gk, ck)
+        RequireRole(TEACHER), dạy lớp này?, DK thuộc lớp này?   [Service]
+        Grade mới (kiểm tra 0..10), gán, SaveToFile, lỗi thì rollback
+   -> enter(Page::Grades) vẽ lại bảng
+   Lỗi ở bất kỳ bước nào -> throw -> catch trong windowProc -> MessageBox.
+
+B. Admin đăng ký sinh viên vào lớp
+   apply() -> school.RegisterEnrollment(...)
+   -> kiểm tra quyền, dữ liệu, trùng, đầy -> thêm -> tăng sĩ số
+   -> ghi 2 file, lỗi thì rollback cả 2 (mục 9.6).
+
+C. Sinh viên xem điểm
+   menu "My grades" -> enter(Page::Grades) -> showGrades()
+   -> school.GetVisibleEnrollments() — Service chỉ trả đăng ký của SV đó
+   -> mỗi đăng ký tra tên môn rồi AddRow.
+
+
+==========================================================================
+13. TEST
+==========================================================================
+
+Hai chương trình console, tự tạo dữ liệu mẫu trong thư mục tạm (không đụng
+vào data/), xoá khi xong.
+
+  test.cpp                 34 test cho StudentManager: đọc file, dữ liệu
+                           lỗi, trùng mã, ký tự thừa...
+  test_school_service.cpp  48 test cho SchoolService:
+       - phân quyền (sinh viên/giáo viên không xem được học bổng, không
+         thêm được môn...)
+       - dữ liệu theo vai trò (GetVisibleSections/Enrollments)
+       - xét học bổng: đúng thứ tự, trọng số tín chỉ, bằng điểm, K khác 5
+       - đăng ký: lớp đầy, đăng ký trùng
+       - ghi file lỗi thì bộ nhớ trở về như cũ (giả lập bằng cách thay file
+         .txt bằng một THƯ MỤC cùng tên -> ofstream chắc chắn mở thất bại)
+       - giáo viên sửa điểm: lớp người khác, điểm ngoài 0..10, điểm sai
+         thì điểm cũ giữ nguyên, điểm đã lưu xuống file thật.
+
+Build bằng CMake: target student_management (app), student_manager_tests,
+school_service_tests.
+
+
+==========================================================================
+14. ĐIỂM YẾU ĐÃ BIẾT VÀ CÁCH TRẢ LỜI
+==========================================================================
+
+1. Mật khẩu lưu dạng chữ thường trong accounts.txt.
+   -> "Đồ án tập trung vào quản lý dữ liệu; bản thật sẽ lưu hash có salt
+      (ví dụ bcrypt/SHA-256 + salt) và so sánh hash."
+
+2. Faculties(), Students()... trả cả danh sách cho UI, không kiểm tra vai trò.
+   -> "Đó là quyền đọc const để hiển thị và tra tên. Mọi thao tác GHI đều
+      qua Service có RequireRole. Dữ liệu theo vai trò của sinh viên/giáo
+      viên đã lọc trong Service (GetVisible...)."
+
+3. Manager vừa giữ dữ liệu trong bộ nhớ vừa đọc/ghi file (chưa tách
+   Repository riêng).
+   -> "Manager đóng vai trò lớp truy cập dữ liệu. Muốn đổi sang database thì
+      chỉ thay LoadFromFile/SaveToFile, Service và UI không đổi."
+
+4. SaveToFile ghi đè cả file; mất điện giữa chừng có thể hỏng file.
+   -> giải pháp: ghi file tạm rồi rename, hoặc dùng database.
+
+5. Còn vài hàm in console (PrintAll, DisplayInfo, ViewStudentGrades) từ bản
+   console cũ, app giao diện không dùng.
+
+6. using namespace std trong header — chọn để code gọn; biết là có thể gây
+   trùng tên trong dự án lớn.
+
+7. SchoolService gom chức năng của cả 3 vai trò (~550 dòng). Dự án lớn hơn
+   có thể tách AdminService / TeacherService.
+
+8. Chưa có chức năng xoá (sinh viên, lớp, đăng ký) và đổi mật khẩu trên
+   giao diện.
+
+
+==========================================================================
+15. CÂU HỎI HAY GẶP KHI BẢO VỆ
+==========================================================================
+
+H: Sao gọi là 3 lớp?
+Đ: Xem mục 2. Nhấn mạnh: UI không đọc file, không kiểm tra quyền; Service
+   không biết về cửa sổ; test nghiệp vụ chạy được mà không cần giao diện.
+
+H: Nếu muốn đổi giao diện sang console / web thì sửa gì?
+Đ: Chỉ viết lại tầng UI, gọi cùng các hàm SchoolService. Service và
+   Manager giữ nguyên (chính test_school_service.cpp là một "giao diện
+   console" đang dùng Service như vậy).
+
+H: Sao dùng unordered_map mà không dùng vector?
+Đ: Tìm theo mã là thao tác dùng nhiều nhất (FindByID); unordered_map O(1)
+   trung bình, vector O(n). Đổi lại không có thứ tự -> chỗ nào cần thứ tự
+   thì sắp xếp riêng (SortById, LowerTotal/LowerAverage có tie-break).
+
+H: Sao Manager lưu con trỏ T* mà không lưu T?
+Đ: Nơi khác cần giữ địa chỉ của đối tượng lâu dài (current trỏ vào
+   Account, kết quả học bổng giữ const Student*...). Lưu con trỏ thì địa
+   chỉ đối tượng không bao giờ đổi, dù map thêm/xoá phần tử. Đổi lại phải
+   tự quản lý bộ nhớ: Manager sở hữu, destructor delete hết, cấm copy
+   Manager để không bị delete 2 lần (double free).
+
+H: Rollback là gì, sao cần?
+Đ: Mục 9.6. Dữ liệu ở 2 nơi (RAM và file), ghi file lỗi thì phải đưa RAM
+   về như cũ để 2 nơi khớp nhau.
+
+H: Tại sao dùng min heap để lấy top K lớn nhất?
+Đ: Mục 8. Gốc min heap là phần tử kém nhất trong top K -> so sánh O(1),
+   thay thế O(log K). Tổng O(n log K).
+
+H: Tính điểm trung bình học bổng thế nào?
+Đ: Có trọng số tín chỉ (mục 9.7), ví dụ 8.6 vs 8.5.
+
+H: Làm sao chặn giáo viên sửa điểm lớp không phải của mình?
+Đ: Service: CheckTeachesSection (lớp có TeacherId == người đăng nhập) và
+   kiểm tra đăng ký thuộc đúng lớp (FindGradableEnrollment). UI có lỡ gửi
+   sai thì Service vẫn throw. Có test cho trường hợp này.
+
+H: Dữ liệu nhập có dấu '|' thì sao?
+Đ: CheckField từ chối, vì '|' là ký tự phân cách trong file.
+
+H: Nhập điểm "abc", "8.5x", "nan", "11"?
+Đ: ParseScore ở UI từ chối (stof throw / còn ký tự thừa / isfinite /
+   ngoài 0..10). Service và Grade vẫn kiểm tra lại lần nữa.
+
+H: Lỗi được xử lý thế nào?
+Đ: Tầng dưới chỉ throw, không tự hiện thông báo. Tầng UI bắt tập trung ở
+   windowProc (WM_COMMAND, WM_NOTIFY) và hiện MessageBox. Nhờ vậy tầng
+   dưới không phụ thuộc giao diện.
+
+H: Sao file .exe chạy ở thư mục nào cũng tìm được data/?
+Đ: UseProjectDirectory trong main.cpp (mục 11).
+
+H: W() và U() để làm gì?
+Đ: Đổi UTF-8 <-> UTF-16 để Win32 hiện được tiếng Việt (mục 10.1).

@@ -8,7 +8,7 @@ class StudentManager : public Manager<Student>{
     private:
         string FileName;
         void LoadFromFile(const FacultyManager&);
-        public:
+    public:
         void SaveToFile() const;
         StudentManager(const string&, const FacultyManager&);
         ~StudentManager();

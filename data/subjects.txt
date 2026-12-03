@@ -8,3 +8,23 @@ MH007|Mang may tinh|3
 MH008|He dieu hanh|3
 MH009|Cong nghe phan mem|3
 MH010|Tri tue nhan tao|3
+MH011|Giai tich 1|4
+MH012|Giai tich 2|4
+MH013|Vat ly 1|3
+MH014|Hoa hoc dai cuong|3
+MH015|Triet hoc Mac - Lenin|3
+MH016|Tieng Anh chuyen nganh|2
+MH017|Co hoc ly thuyet|3
+MH018|Suc ben vat lieu|3
+MH019|Ve ky thuat|2
+MH020|Ky thuat dien|3
+MH021|Dien tu tuong tu|3
+MH022|Ky thuat nhiet|3
+MH023|Hoa phan tich|3
+MH024|Ket cau be tong cot thep|4
+MH025|Lich su kien truc|2
+MH026|Quan ly du an xay dung|3
+MH027|Ky thuat moi truong|3
+MH028|Hoc may|3
+MH029|Phan tich thiet ke he thong|3
+MH030|Do an tot nghiep|4

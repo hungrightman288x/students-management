@@ -13,18 +13,20 @@
 #include "managers/FacultyManager.h"
 #include "managers/StudentManager.h"
 
-namespace fs = std::filesystem;
+using namespace std;
+
+namespace fs = filesystem;
 
 int passed = 0;
 int failed = 0;
 
-void Check(bool condition, const std::string& description) {
+void Check(bool condition, const string& description) {
     if (condition) {
         ++passed;
-        std::cout << "[PASS] " << description << '\n';
+        cout << "[PASS] " << description << '\n';
     } else {
         ++failed;
-        std::cout << "[FAIL] " << description << '\n';
+        cout << "[FAIL] " << description << '\n';
     }
 }
 
@@ -35,43 +37,43 @@ struct TestData {
     fs::path facultyFile;
 
     TestData() {
-        const auto stamp = std::chrono::steady_clock::now()
+        const auto stamp = chrono::steady_clock::now()
                                .time_since_epoch().count();
         directory = fs::temp_directory_path() /
-                    ("student-manager-test-" + std::to_string(stamp));
+                    ("student-manager-test-" + to_string(stamp));
 
         if (!fs::create_directory(directory)) {
-            throw std::runtime_error("Khong tao duoc thu muc test");
+            throw runtime_error("Khong tao duoc thu muc test");
         }
 
         file = directory / "students.txt";
         facultyFile = directory / "faculty.txt";
 
-        std::ofstream output(facultyFile, std::ios::binary);
+        ofstream output(facultyFile, ios::binary);
         output << "KH01|Cong nghe thong tin\nKH02|Co khi\n";
         output.close();
         if (!output) {
-            throw std::runtime_error("Khong ghi duoc file khoa test");
+            throw runtime_error("Khong ghi duoc file khoa test");
         }
     }
 
     ~TestData() {
-        std::error_code ignored;
+        error_code ignored;
         fs::remove(file, ignored);
         fs::remove(facultyFile, ignored);
         fs::remove(directory, ignored);
     }
 
-    void Write(const std::string& contents) const {
-        std::ofstream output(file, std::ios::binary);
+    void Write(const string& contents) const {
+        ofstream output(file, ios::binary);
         if (!output) {
-            throw std::runtime_error("Khong mo duoc file du lieu test");
+            throw runtime_error("Khong mo duoc file du lieu test");
         }
 
         output << contents;
         output.close();
         if (!output) {
-            throw std::runtime_error("Khong ghi duoc file du lieu test");
+            throw runtime_error("Khong ghi duoc file du lieu test");
         }
     }
 };
@@ -142,7 +144,7 @@ void TestLoadAndManage(const TestData& data) {
     bool badFacultySetRejected = false;
     try {
         if (afterUpdate) afterUpdate->SetFacultyID("K01");
-    } catch (const std::invalid_argument&) {
+    } catch (const invalid_argument&) {
         badFacultySetRejected = true;
     }
     Check(badFacultySetRejected && afterUpdate &&
@@ -156,9 +158,9 @@ void TestLoadAndManage(const TestData& data) {
     Check(students.FindByID("SV003") == nullptr,
           "Khong con tim thay sinh vien sau khi xoa");
 
-    std::cout << "\n--- Kiem tra hien thi danh sach con lai ---\n";
+    cout << "\n--- Kiem tra hien thi danh sach con lai ---\n";
     students.PrintAll();
-    std::cout << "--- Kiem tra hien thi rieng SV001 ---\n";
+    cout << "--- Kiem tra hien thi rieng SV001 ---\n";
     students.PrintByID("SV001");
 }
 
@@ -167,7 +169,7 @@ void TestInvalidFiles(const TestData& data) {
     try {
         FacultyManager faculties(data.facultyFile.string());
         StudentManager students((data.directory / "missing.txt").string(), faculties);
-    } catch (const std::runtime_error&) {
+    } catch (const runtime_error&) {
         missingFileRejected = true;
     }
     Check(missingFileRejected, "Bao loi khi file khong ton tai");
@@ -180,7 +182,7 @@ void TestInvalidFiles(const TestData& data) {
               "File rong tao danh sach rong");
     }
 
-    const std::vector<std::pair<std::string, std::string>> cases = {
+    const vector<pair<string, string>> cases = {
         {"ID sai dinh dang", "XX001|An|20|1|2005|an@example.com|KH01\n"},
         {"Thieu truong email", "SV001|An|20|1|2005|KH01\n"},
         {"Thieu truong khoa (dinh dang cu)", "SV001|An|20|1|2005|an@example.com\n"},
@@ -207,9 +209,9 @@ void TestInvalidFiles(const TestData& data) {
         try {
             FacultyManager faculties(data.facultyFile.string());
             StudentManager students(data.file.string(), faculties);
-        } catch (const std::invalid_argument&) {
+        } catch (const invalid_argument&) {
             rejected = true;
-        } catch (const std::out_of_range&) {
+        } catch (const out_of_range&) {
             rejected = true;
         }
         Check(rejected, "Tu choi: " + test.first);
@@ -220,13 +222,13 @@ int main() {
     try {
         TestData data;
         TestLoadAndManage(data);
-        std::cout << "\n--- Kiem tra file rong va du lieu loi ---\n";
+        cout << "\n--- Kiem tra file rong va du lieu loi ---\n";
         TestInvalidFiles(data);
-    } catch (const std::exception& error) {
+    } catch (const exception& error) {
         ++failed;
-        std::cerr << "[FAIL] Loi ngoai du kien: " << error.what() << '\n';
+        cerr << "[FAIL] Loi ngoai du kien: " << error.what() << '\n';
     }
 
-    std::cout << "\nKet qua: " << passed << " PASS, " << failed << " FAIL\n";
+    cout << "\nKet qua: " << passed << " PASS, " << failed << " FAIL\n";
     return failed == 0 ? 0 : 1;
 }

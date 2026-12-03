@@ -9,10 +9,12 @@
 
 #include "models/Account.h"
 #include "managers/SubjectManager.h"
+#include "ds/MinHeap.h"
 #include <iostream>
 
 using namespace std;
-EnrollmentManager::EnrollmentManager(const string& FileName, const StudentManager& students, const CourseSectionManager& coursesections) : FileName(FileName){
+EnrollmentManager::EnrollmentManager(const string& FileName, const StudentManager& students, 
+                                     const CourseSectionManager& coursesections) : FileName(FileName){
     this->LoadFromFile(students, coursesections);
 }
 EnrollmentManager::~EnrollmentManager(){}
@@ -192,6 +194,37 @@ void EnrollmentManager::ViewStudentGrades(
 }
 
 
+
+// a "nho hon" b neu diem tong ket thap hon.
+// Bang diem thi ma dang ky lon hon xep sau, de ket qua co dinh giua cac lan chay.
+static bool LowerTotal(const Enrollment* const& a, const Enrollment* const& b) {
+    float TotalA = a->GetScore().GetTotal();
+    float TotalB = b->GetScore().GetTotal();
+    if (TotalA != TotalB) {
+        return TotalA < TotalB;
+    }
+    return a->GetID() > b->GetID();
+}
+
+vector<const Enrollment*> EnrollmentManager::GetTopK(const string& CourseSectionID, int K) const {
+    if (K <= 0) {
+        throw invalid_argument("K phai lon hon 0");
+    }
+
+    // heap giu toi da K dang ky tot nhat; heap[0] la dang ky thap nhat trong so do.
+    vector<const Enrollment*> heap;
+
+    for (const auto& pair : this->List) {
+        const Enrollment* enrollment = pair.second;
+
+        if (enrollment->GetCourseSectionId() == CourseSectionID) {
+            PushTopK(heap, K, enrollment, LowerTotal);
+        }
+    }
+
+    SortDescending(heap, LowerTotal);
+    return heap;
+}
 
 void EnrollmentManager::SaveToFile() const {
     ofstream file(this->FileName);

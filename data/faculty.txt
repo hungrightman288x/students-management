@@ -3,3 +3,8 @@ KH02|Co khi
 KH03|Dien tu - Tri tue nhan tao
 KH04|Nhiet
 KH05|Dien
+KH06|Hoa
+KH07|Xay dung dan dung va cong nghiep
+KH08|Kien truc
+KH09|Quan ly du an
+KH10|Moi truong

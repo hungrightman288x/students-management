@@ -8,7 +8,7 @@ Date::Date(int day, int month, int year) : day(day), month(month), year(year){
     //Hàm này kiểm tra tháng, năm trước khi trả số ngày
     int maxDay = dayspermonth(month, year);
     if (day < 1 || day > maxDay){
-        throw std::invalid_argument("Ngay khong hop le");
+        throw invalid_argument("Ngay khong hop le");
     }        
 }
 
@@ -26,7 +26,7 @@ int Date::getYear() const{
 
 int Date::dayspermonth(const int& month, const int& year) const{
     if (month < 1 || month > 12 || year < 1 || year > 9999) {
-        throw std::invalid_argument("Thang hoac nam khong hop le");
+        throw invalid_argument("Thang hoac nam khong hop le");
     }
     if (month == 2){
         bool leapYear = year % 400 == 0 ||
