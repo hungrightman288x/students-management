@@ -117,8 +117,9 @@ bool SchoolService::IsStudentInSection(const string& studentId, const string& se
 
 template <typename T>
 static void SortById(vector<const T*>& items) {
-    sort(items.begin(), items.end(),
-         [](const T* a, const T* b) { return a->GetID() < b->GetID(); });
+    sort(items.begin(), items.end(),[](const T* a, const T* b){ 
+        return a->GetID() < b->GetID();
+    });
 }
 
 vector<const CourseSection*> SchoolService::GetVisibleSections() const {
@@ -517,7 +518,8 @@ vector<ScholarshipResult> SchoolService::GetScholarshipCandidates(const string& 
     vector<ScholarshipResult> heap;
 
     for (const auto& kv : sums) {
-        if (kv.second.second <= 0) continue;
+        // Chua du so tin chi toi thieu thi khong duoc xet, du diem cao.
+        if (kv.second.second < MIN_SCHOLARSHIP_CREDITS) continue;
 
         ScholarshipResult r;
         r.student = students->FindByID(kv.first);

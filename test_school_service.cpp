@@ -8,6 +8,7 @@
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -161,6 +162,156 @@ bool Near(float a, float b) {
     return fabs(a - b) < 0.001f;
 }
 
+// =====================================================
+// HOC BONG: NGUONG TIN CHI VA THU TU XEP HANG
+// =====================================================
+
+// Bo du lieu rieng cho hoc bong. Tin chi: MH001 = 4, MH002 = 4, MH003 = 3, MH004 = 3, MH005 = 2.
+// LHP00x day mon MH00x. Moi sinh vien hoc cac lop sau (diem tong ket = so ghi kem):
+//   KH01  SV001: 5 lop @9        -> 16 TC, TB 9.0
+//         SV002: LHP001-004 @8   -> 14 TC, TB 8.0  (dung nguong)
+//         SV003: LHP001-004 @8   -> 14 TC, TB 8.0  (bang SV002, ma lon hon)
+//         SV004: 5 lop @8        -> 16 TC, TB 8.0  (bang diem, nhieu tin chi hon)
+//         SV005: LHP001,2,3,5 @10 -> 13 TC, TB 10  (diem cao nhung thieu tin chi)
+//         SV006: 5 lop @7        -> 16 TC, TB 7.0
+//         SV007: LHP001-004 @6   -> 14 TC, TB 6.0
+//         SV008: 10,10,7,7,5     -> 16 TC, TB 132/16 = 8.25
+//         SV009: chua hoc
+//   KH02  SV010: LHP001-004 @9   -> 14 TC
+//         SV011: LHP001,2,3,5 @10 -> 13 TC
+//   KH03  khong co sinh vien
+struct ScholarshipData {
+    fs::path dir;
+    map<pair<string, string>, string> enrollmentId;   // (sinh vien, lop) -> ma dang ky
+};
+
+ScholarshipData MakeScholarshipData() {
+    ScholarshipData data;
+    data.dir = fs::temp_directory_path() /
+        ("school_service_scholarship_" + to_string(
+            chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(data.dir);
+
+    const vector<pair<string, vector<pair<int, int>>>> plan = {
+        {"SV001", {{1, 9}, {2, 9}, {3, 9}, {4, 9}, {5, 9}}},
+        {"SV002", {{1, 8}, {2, 8}, {3, 8}, {4, 8}}},
+        {"SV003", {{1, 8}, {2, 8}, {3, 8}, {4, 8}}},
+        {"SV004", {{1, 8}, {2, 8}, {3, 8}, {4, 8}, {5, 8}}},
+        {"SV005", {{1, 10}, {2, 10}, {3, 10}, {5, 10}}},
+        {"SV006", {{1, 7}, {2, 7}, {3, 7}, {4, 7}, {5, 7}}},
+        {"SV007", {{1, 6}, {2, 6}, {3, 6}, {4, 6}}},
+        {"SV008", {{1, 10}, {2, 10}, {3, 7}, {4, 7}, {5, 5}}},
+        {"SV010", {{1, 9}, {2, 9}, {3, 9}, {4, 9}}},
+        {"SV011", {{1, 10}, {2, 10}, {3, 10}, {5, 10}}},
+    };
+
+    Write(data.dir / "faculty.txt", "KH01|Cong nghe thong tin\nKH02|Co khi\nKH03|Khoa chua co sinh vien\n");
+
+    string students;
+    for (int i = 1; i <= 11; ++i) {
+        if (i == 10 || i == 11) continue;
+        string id = "SV00" + to_string(i);
+        students += id + "|Sinh vien " + to_string(i) + "|1|1|2005|" + id + "@example.com|KH01\n";
+    }
+    students += "SV010|Sinh vien 10|1|1|2005|sv010@example.com|KH02\n";
+    students += "SV011|Sinh vien 11|1|1|2005|sv011@example.com|KH02\n";
+    Write(data.dir / "students.txt", students);
+
+    Write(data.dir / "teachers.txt", "GV001|Giao vien 1|1|1|1980|gv1@example.com\n");
+    Write(data.dir / "subjects.txt",
+          "MH001|Toan|4\nMH002|Ly|4\nMH003|Hoa|3\nMH004|Sinh|3\nMH005|The duc|2\n");
+
+    string enrollments;
+    int count[6] = {0, 0, 0, 0, 0, 0};
+    int next = 1;
+    for (const auto& student : plan) {
+        for (const auto& item : student.second) {
+            string number = to_string(next++);
+            string id = "DK" + string(3 - number.size(), '0') + number;
+            string section = "LHP00" + to_string(item.first);
+            enrollments += Line(id, student.first, section, item.second);
+            data.enrollmentId[{student.first, section}] = id;
+            ++count[item.first];
+        }
+    }
+    Write(data.dir / "enrollments.txt", enrollments);
+
+    string sections;
+    for (int i = 1; i <= 5; ++i) {
+        sections += "LHP00" + to_string(i) + "|MH00" + to_string(i) + "|GV001|50|" + to_string(count[i]) + "\n";
+    }
+    Write(data.dir / "course_sections.txt", sections);
+
+    Write(data.dir / "accounts.txt", "admin|admin123|ADMIN\nGV001|gv1|TEACHER\n");
+    return data;
+}
+
+bool HasStudent(const vector<ScholarshipResult>& results, const string& id) {
+    for (const ScholarshipResult& r : results) {
+        if (r.student->GetID() == id) return true;
+    }
+    return false;
+}
+
+void TestScholarship() {
+    cout << "\n--- Xet hoc bong: nguong " << SchoolService::MIN_SCHOLARSHIP_CREDITS << " tin chi ---\n";
+    ScholarshipData data = MakeScholarshipData();
+
+    {
+        SchoolService school;
+        school.Load(data.dir.string());
+        school.Login("admin", "admin123");
+
+        vector<ScholarshipResult> kh01 = school.GetScholarshipCandidates("KH01");
+        Check(Ids(kh01) == vector<string>({"SV001", "SV008", "SV004", "SV002", "SV003"}),
+              "KH01 lay dung 5 sinh vien du tin chi, xep tu cao xuong thap");
+        Check(!HasStudent(kh01, "SV005"),
+              "SV005 diem 10 nhung chi 13 tin chi thi khong duoc xet");
+        Check(kh01.size() == 5 && Near(kh01[0].average, 9.0f) && Near(kh01[1].average, 8.25f) &&
+              Near(kh01[2].average, 8.0f),
+              "Diem trung binh tinh theo trong so tin chi");
+        Check(kh01.size() == 5 && kh01[2].credits == 16 && kh01[3].credits == 14 && kh01[4].credits == 14,
+              "Bang diem thi nhieu tin chi xep truoc, bang tin chi thi ma nho xep truoc");
+        Check(kh01.size() == 5 && kh01[3].credits == SchoolService::MIN_SCHOLARSHIP_CREDITS,
+              "Dung bang so tin chi toi thieu van duoc xet");
+
+        Check(Ids(school.GetScholarshipCandidates("KH01", 3)) == vector<string>({"SV001", "SV008", "SV004"}),
+              "K = 3 lay 3 sinh vien dau");
+        Check(Ids(school.GetScholarshipCandidates("KH02")) == vector<string>({"SV010"}),
+              "KH02 chi SV010 du tin chi, SV011 (13 tin chi) bi loai");
+        Check(school.GetScholarshipCandidates("KH03").empty(), "Khoa khong co sinh vien thi rong");
+
+        // SV005 dang ky them LHP004 (3 tin chi, diem 0): 16 tin chi, TB 130/16 = 8.125.
+        school.RegisterEnrollment("DK099", "SV005", "LHP004", 1, 9, 2026);
+        kh01 = school.GetScholarshipCandidates("KH01");
+        Check(Ids(kh01) == vector<string>({"SV001", "SV008", "SV005", "SV004", "SV002"}) &&
+              Near(kh01[2].average, 8.125f) && kh01[2].credits == 16,
+              "Hoc them cho du tin chi thi SV005 duoc xet");
+
+        // Giao vien sua diem 2 mon cua SV006 len 10: TB (40 + 40 + 21 + 21 + 14) / 16 = 8.5.
+        school.Login("GV001", "gv1");
+        school.UpdateGrade("LHP001", data.enrollmentId[{"SV006", "LHP001"}], 10, 10, 10);
+        school.UpdateGrade("LHP002", data.enrollmentId[{"SV006", "LHP002"}], 10, 10, 10);
+
+        school.Login("admin", "admin123");
+        Check(Ids(school.GetScholarshipCandidates("KH01")) ==
+                  vector<string>({"SV001", "SV006", "SV008", "SV005", "SV004"}),
+              "Sau khi sua diem, xep hang hoc bong cap nhat theo");
+    }
+
+    {
+        SchoolService school;
+        school.Load(data.dir.string());
+        school.Login("admin", "admin123");
+        Check(Ids(school.GetScholarshipCandidates("KH01")) ==
+                  vector<string>({"SV001", "SV006", "SV008", "SV005", "SV004"}),
+              "Nap lai tu file van ra cung ket qua hoc bong");
+    }
+
+    error_code ignored;
+    fs::remove_all(data.dir, ignored);
+}
+
 int main() {
     fs::path dir = MakeData();
     const string data = dir.string();
@@ -209,20 +360,10 @@ int main() {
         cout << "\n--- Xet hoc bong (admin) ---\n";
         school.Login("admin", "admin123");
 
-        vector<ScholarshipResult> kh01 = school.GetScholarshipCandidates("KH01");
-        Check(Ids(kh01) == vector<string>({"SV003", "SV001", "SV002", "SV005", "SV006"}),
-              "KH01 lay dung 5 sinh vien, xep tu cao xuong thap");
-        Check(kh01.size() == 5 && Near(kh01[0].average, 10.0f) && Near(kh01[1].average, 8.6f) &&
-              Near(kh01[2].average, 8.5f) && Near(kh01[3].average, 8.0f),
-              "Diem trung binh tinh theo trong so tin chi");
-        Check(kh01.size() == 5 && kh01[3].credits == 5 && kh01[4].credits == 2,
-              "Bang diem thi ai nhieu tin chi hon xep truoc");
-
-        Check(Ids(school.GetScholarshipCandidates("KH02")) == vector<string>({"SV011", "SV010"}),
-              "Khoa it hon 5 sinh vien thi tra ve het, dung thu tu");
-        Check(school.GetScholarshipCandidates("KH03").empty(), "Khoa khong co sinh vien thi rong");
-        Check(Ids(school.GetScholarshipCandidates("KH01", 3)) == vector<string>({"SV003", "SV001", "SV002"}),
-              "K = 3 lay 3 sinh vien dau");
+        // Bo du lieu nay moi sinh vien chi hoc toi da 5 tin chi nen chua ai du dieu kien.
+        // Thu tu xep hang va nguong tin chi duoc test rieng o TestScholarship().
+        Check(school.GetScholarshipCandidates("KH01").empty(),
+              "Chua ai du so tin chi toi thieu thi danh sach hoc bong rong");
 
         CheckThrows([&] { school.GetScholarshipCandidates("KH99"); }, "Khoa khong ton tai bi tu choi");
         CheckThrows([&] { school.GetScholarshipCandidates("KH01", 0); }, "K = 0 bi tu choi");
@@ -300,18 +441,16 @@ int main() {
     }
 
     {
-        // Nap lai tu file: diem moi phai con, va SV004 (10 diem, 3 tin chi) dung dau KH01.
+        // Nap lai tu file: diem moi phai con.
         SchoolService school;
         school.Load(data);
         school.Login("admin", "admin123");
 
         Check(Near(school.Enrollments().FindByID("DK006")->GetScore().GetTotal(), 10.0f),
               "Diem da sua duoc luu xuong file");
-
-        vector<string> ids = Ids(school.GetScholarshipCandidates("KH01"));
-        Check(!ids.empty() && ids[0] == "SV004" && ids.size() > 1 && ids[1] == "SV003",
-              "Sau khi sua diem, xep hang hoc bong cap nhat theo");
     }
+
+    TestScholarship();
 
     error_code ignored;
     fs::remove_all(dir, ignored);

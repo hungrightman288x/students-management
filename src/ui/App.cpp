@@ -500,7 +500,7 @@ void showScholarships() {
         vector<ScholarshipResult> top = school.GetScholarshipCandidates(fid, TOP);
 
         if (top.empty()) {
-            row({facultyText(fid), L"-", L"", L"(no graded students)", L"", L""});
+            row({facultyText(fid), L"-", L"", L"(no eligible students)", L"", L""});
             continue;
         }
 
@@ -517,7 +517,8 @@ void showScholarships() {
 
     info(
         L"Top 5 students of each faculty by average total score, weighted by credits. "
-        L"Only admins can see this page."
+        L"Students need at least " + to_wstring(SchoolService::MIN_SCHOLARSHIP_CREDITS) +
+        L" credits to be considered. Only admins can see this page."
     );
 }
 

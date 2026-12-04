@@ -445,7 +445,8 @@ Chỉ ADMIN. Trả về vector<ScholarshipResult> {student, average, credits}.
        average = tổng(điểm * tín chỉ) / tổng tín chỉ
        Ví dụ: Toán 9 điểm 3 tín chỉ, Lý 8 điểm 2 tín chỉ
               -> (27 + 16) / 5 = 8.6   (trung bình thường sẽ là 8.5)
-       Sinh viên chưa học tín chỉ nào thì bỏ qua.
+       Sinh viên có tổng tín chỉ < 14 (hằng MIN_SCHOLARSHIP_CREDITS trong
+       SchoolService.h) thì bỏ qua, dù điểm trung bình cao. Đúng 14 vẫn được xét.
   Bước 3 — lấy top K bằng MinHeap (PushTopK) rồi SortDescending (mục 8).
   So sánh LowerAverage: điểm thấp hơn là "nhỏ hơn"; bằng điểm thì ai học
   ÍT tín chỉ hơn xếp sau; vẫn bằng thì mã SV lớn hơn xếp sau
@@ -700,6 +701,12 @@ H: Tại sao dùng min heap để lấy top K lớn nhất?
 
 H: Tính điểm trung bình học bổng thế nào?
 Đ: Có trọng số tín chỉ (mục 9.7), ví dụ 8.6 vs 8.5.
+
+H: Sinh viên điểm 9.8 nhưng chỉ học 12 tín chỉ có được học bổng không?
+Đ: Không. Trước khi đưa vào MinHeap, ai có tổng tín chỉ < 14 bị loại
+   (MIN_SCHOLARSHIP_CREDITS). Điều kiện kiểm tra ở SchoolService nên UI
+   không bỏ qua được. Có test: SV 13 tín chỉ điểm 10 bị loại, đăng ký thêm
+   môn cho đủ tín chỉ thì được xét.
 
 H: Làm sao chặn giáo viên sửa điểm lớp không phải của mình?
 Đ: Service: CheckTeachesSection (lớp có TeacherId == người đăng nhập) và

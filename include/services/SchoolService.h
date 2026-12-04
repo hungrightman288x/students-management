@@ -99,7 +99,11 @@ public:
     void RegisterEnrollment(const string& id, const string& studentId,
                             const string& sectionId, int day, int month, int year);
 
+    // So tin chi toi thieu de duoc xet hoc bong.
+    static const int MIN_SCHOLARSHIP_CREDITS = 14;
+
     // Hoc bong: K sinh vien co diem trung binh cao nhat cua mot khoa, xep tu cao xuong thap.
-    // Chi admin duoc goi. Sinh vien chua hoc tin chi nao khong duoc xet.
+    // Chi admin duoc goi. Sinh vien co it hon MIN_SCHOLARSHIP_CREDITS tin chi
+    // khong duoc xet, du diem trung binh cao.
     vector<ScholarshipResult> GetScholarshipCandidates(const string& facultyId, int K = 5) const;
 };
