@@ -4,7 +4,7 @@ Dự án xây dựng phần mềm quản lý sinh viên bằng **C++**, áp dụ
 
 Một sinh viên có thể tham gia nhiều lớp học phần. Mỗi lớp học phần do một giáo viên phụ trách; giáo viên được nhập và cập nhật điểm cho lớp mình được phân công.
 
-> **Trạng thái:** Dự án đang thiết lập bộ khung. Các chức năng và cách tổ chức dưới đây là định hướng triển khai, chưa phải danh sách tính năng đã hoàn thành. Cấu hình CMake và hướng dẫn chạy cần được kiểm tra khi có mã nguồn thực tế.
+> **Trạng thái:** Đã có giao diện Windows (Win32) với đăng nhập theo vai trò, quản lý sinh viên (gắn với khoa), giáo viên, môn học, lớp học phần, đăng ký học và điểm. Một số chức năng trong mục 2 vẫn đang hoàn thiện.
 
 ## 1. Mục tiêu
 
@@ -41,9 +41,9 @@ Các quy tắc nghiệp vụ cần bảo đảm khi triển khai:
 | Thành phần | Lựa chọn dự kiến |
 | --- | --- |
 | Ngôn ngữ | C++17 |
-| Giao diện | Menu trên terminal (console) |
-| Trình biên dịch | GCC/G++, Clang++ hoặc MSVC hỗ trợ C++17 |
-| Công cụ build | CMake, dự kiến yêu cầu từ phiên bản 3.16 |
+| Giao diện | Cửa sổ Windows viết bằng Win32 API (chỉ chạy trên Windows) |
+| Trình biên dịch | GCC/G++ (MinGW/MSYS2) hoặc MSVC hỗ trợ C++17 |
+| Công cụ build | CMake từ phiên bản 3.16 |
 | Lưu trữ | File `.txt` trong thư mục `data/` |
 | Quản lý mã nguồn | Git và GitHub |
 
@@ -53,6 +53,7 @@ Các quy tắc nghiệp vụ cần bảo đảm khi triển khai:
 students-management/
 ├── data/                            # Dữ liệu lưu trong file TXT
 │   ├── accounts.txt
+│   ├── faculty.txt
 │   ├── students.txt
 │   ├── teachers.txt
 │   ├── subjects.txt
@@ -61,6 +62,7 @@ students-management/
 ├── include/                         # Khai báo class và hàm
 │   ├── models/
 │   │   ├── Account.h
+│   │   ├── Faculty.h
 │   │   ├── Student.h
 │   │   ├── Teacher.h
 │   │   ├── Subject.h
@@ -71,16 +73,18 @@ students-management/
 │   ├── managers/
 │   │   ├── Manager.h
 │   │   ├── AccountManager.h
+│   │   ├── FacultyManager.h
 │   │   ├── StudentManager.h
 │   │   ├── TeacherManager.h
 │   │   ├── SubjectManager.h
 │   │   ├── CourseSectionManager.h
 │   │   └── EnrollmentManager.h
 │   └── ui/
-│       └── Menu.h
+│       └── App.h
 ├── src/                             # Định nghĩa các hàm
 │   ├── models/
 │   │   ├── Account.cpp
+│   │   ├── Faculty.cpp
 │   │   ├── Student.cpp
 │   │   ├── Teacher.cpp
 │   │   ├── Subject.cpp
@@ -89,31 +93,33 @@ students-management/
 │   │   ├── Grade.cpp
 │   │   └── Date.cpp
 │   ├── managers/
+│   │   ├── Manager.cpp
 │   │   ├── AccountManager.cpp
+│   │   ├── FacultyManager.cpp
 │   │   ├── StudentManager.cpp
 │   │   ├── TeacherManager.cpp
 │   │   ├── SubjectManager.cpp
 │   │   ├── CourseSectionManager.cpp
 │   │   └── EnrollmentManager.cpp
 │   ├── ui/
-│   │   └── Menu.cpp
-│   └── main.cpp                     # Điểm bắt đầu chương trình
+│   │   └── App.cpp                  # Giao diện Win32
+│   └── main.cpp                     # Điểm bắt đầu chương trình (WinMain)
+├── test.cpp                         # Test cho StudentManager
 ├── build/                           # CMake tạo khi build; không đưa lên Git
 ├── CMakeLists.txt                    # Cấu hình biên dịch
 ├── .gitignore
 └── README.md
 ```
 
-Đây là cấu trúc dự kiến; các file sẽ được bổ sung trong quá trình làm. Thư mục rỗng có thể chứa `.gitkeep` để được lưu trong Git; xóa file này khi thư mục đã có nội dung.
-
-`Manager<T>` là class template. Cách triển khai ban đầu là đặt cả khai báo và định nghĩa trong `Manager.h`, nên không tạo `Manager.cpp`.
+`Manager<T>` là class template. Phần định nghĩa nằm trong `Manager.cpp`, cuối file khởi tạo tường minh (`template class Manager<...>;`) cho từng model. Khi thêm model mới dùng `Manager<T>`, cần thêm một dòng khởi tạo tương ứng. `Manager<T>` sở hữu các con trỏ nó quản lý nên không cho phép sao chép.
 
 ## 5. Các class chính
 
 | Class | Vai trò |
 | --- | --- |
 | `Account` | Thông tin tài khoản và vai trò người dùng |
-| `Student` | Thông tin sinh viên |
+| `Faculty` | Thông tin khoa (mã dạng `KHxx`) |
+| `Student` | Thông tin sinh viên, thuộc một khoa |
 | `Teacher` | Thông tin giáo viên |
 | `Subject` | Thông tin môn học |
 | `CourseSection` | Một lớp học phần cụ thể thuộc môn học, có giáo viên phụ trách |
@@ -122,7 +128,7 @@ students-management/
 | `Date` | Biểu diễn và kiểm tra ngày tháng |
 | `Manager<T>` | Các thao tác quản lý dùng chung cho danh sách đối tượng |
 | Các class `...Manager` | Xử lý nghiệp vụ và đọc/ghi dữ liệu tương ứng |
-| `Menu` | Hiển thị lựa chọn, nhận dữ liệu nhập và gọi chức năng phù hợp |
+| `App` (`src/ui/App.cpp`) | Giao diện Win32: hiển thị màn hình, nhận dữ liệu nhập và gọi chức năng phù hợp |
 
 Ví dụ: môn **Lập trình C++** là một `Subject`; **Lập trình C++ nhóm 01** và **nhóm 02** là hai `CourseSection`. Một sinh viên đăng ký nhóm 01 sẽ có một `Enrollment` tương ứng.
 
@@ -132,6 +138,15 @@ Ví dụ: môn **Lập trình C++** là một `Subject`; **Lập trình C++ nhó
 - Nhóm thống nhất thứ tự trường, ký tự phân cách và cách biểu diễn ngày tháng trước khi viết phần đọc/ghi.
 - Lưu liên kết bằng mã định danh, ví dụ mã sinh viên và mã lớp học phần trong một đăng ký học.
 - Điểm có thể lưu cùng đăng ký học trong `enrollments.txt`; định dạng cụ thể sẽ được chốt khi triển khai.
+- Định dạng khoa và sinh viên (các trường phân cách bằng `|`):
+
+  ```text
+  faculty.txt:  FacultyID|FacultyName                          ví dụ: KH01|Cong nghe thong tin
+  students.txt: StudentID|FullName|Day|Month|Year|Email|FacultyID
+                ví dụ: SV001|Nguyen Van An|20|1|2005|an@example.com|KH01
+  ```
+
+  Từ khi có chức năng Khoa, mỗi dòng `students.txt` **bắt buộc** có cột mã khoa ở cuối, và mã đó phải có trong `faculty.txt`. Dữ liệu theo định dạng cũ (6 cột) sẽ bị từ chối khi chương trình khởi động.
 - Không đưa tài khoản, mật khẩu thật hoặc thông tin cá nhân thật lên repository công khai. Dữ liệu chia sẻ trong dự án phải là dữ liệu mẫu.
 
 ## 7. Phân công cho hai thành viên và tên branch
@@ -218,9 +233,12 @@ cmake --version
 
 Nếu dùng GCC/G++, kiểm tra thêm `g++ --version`; nếu dùng Clang, dùng `clang++ --version`. Với MSVC trên Windows, dùng terminal môi trường phát triển đi kèm Visual Studio/Build Tools và kiểm tra bằng `cl`.
 
-### 8.3. Build và chạy — sau khi có cấu hình CMake
+### 8.3. Build và chạy
 
-> Chỉ thực hiện khi `CMakeLists.txt` đã được cấu hình, có `src/main.cpp` và khai báo chương trình đích tên `student_management`. Bộ khung rỗng hiện tại chưa thể build hoặc chạy.
+`CMakeLists.txt` tạo hai chương trình:
+
+- `student_management`: ứng dụng giao diện Windows.
+- `student_manager_tests`: test console cho `StudentManager`.
 
 Tại thư mục gốc dự án, chạy:
 
@@ -235,9 +253,19 @@ Vị trí file chạy tùy công cụ build mà CMake chọn:
 | --- | --- |
 | Windows PowerShell, Visual Studio generator, cấu hình Debug | `.\build\Debug\student_management.exe` |
 | Windows PowerShell, Ninja/MinGW generator dạng một cấu hình | `.\build\student_management.exe` |
-| Linux/macOS, generator dạng một cấu hình | `./build/student_management` |
 
-Giữ terminal ở thư mục gốc khi chạy để đường dẫn tương đối `data/` trỏ đúng thư mục dữ liệu. Khi thêm file `.cpp`, người phụ trách cần thêm file đó vào chương trình đích trong `CMakeLists.txt` và build lại.
+Chạy test tương tự, thay `student_management` bằng `student_manager_tests`.
+
+Nếu chưa cài CMake, có thể build trực tiếp bằng g++ (MSYS2/MinGW) từ thư mục gốc:
+
+```bash
+g++ -std=c++17 -DUNICODE -D_UNICODE -Iinclude src/main.cpp src/ui/App.cpp src/models/*.cpp src/managers/*.cpp -o student_management.exe -mwindows -static -lcomctl32 -lgdi32 -luser32
+g++ -std=c++17 -Iinclude test.cpp src/models/*.cpp src/managers/*.cpp -o test.exe -static
+```
+
+Giao diện dùng Unicode, nên bắt buộc phải có `-DUNICODE -D_UNICODE`; CMake đã tự thêm hai cờ này.
+
+Giữ terminal ở thư mục gốc khi chạy để đường dẫn tương đối `data/` trỏ đúng thư mục dữ liệu. Khi thêm file `.cpp`, cần thêm file đó vào `student_core` (model/manager) hoặc `student_management` (giao diện) trong `CMakeLists.txt` rồi build lại.
 
 ## 9. Quy trình làm việc nhóm với GitHub
 
