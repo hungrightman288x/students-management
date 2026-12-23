@@ -52,7 +52,6 @@ int fieldCount = 0;
 bool drawing = false;
 
 HWND wnd, headline, accountLabel, note, list, countLabel;
-HWND passwordHint;
 HWND searchField, searchButton, filterBox, sortBox;
 HWND btnLogin, btnLogout, btnApply, btnBack, btnRefresh, btnDelete;
 HWND input[FIELD_COUNT], caption[FIELD_COUNT], nav[NAV_COUNT];
@@ -172,16 +171,7 @@ void arrangeControls() {
     int rows = (fieldCount + columns - 1) / columns;
     int formTop = h - 105 - rows * 62;
     if (login) formTop = h / 2 - 95;
-    if (password) {
-        formTop = 104;
-        place(passwordHint, x + 370, formTop + 70, area - 380, 205);
-    } else if (page == Page::Students || page == Page::Teachers) {
-        // Giu huong dan ngay duoi hai o mat khau khi tao ho so.
-        if (editingId.empty()) {
-            formTop -= 54;
-            place(passwordHint, x, formTop + rows * 62, area, 52);
-        }
-    }
+    if (password) formTop = 104;
     for (int i = 0; i < fieldCount; ++i) {
         int fieldWidth = area / columns;
         int fx = x + (i % columns) * fieldWidth;
@@ -223,7 +213,6 @@ void layout() {
 
 void configure(const vector<wstring>& labels, const wstring& action, int passwordFrom = FIELD_COUNT) {
     fieldCount = static_cast<int>(labels.size());
-    Show(passwordHint, page != Page::Login && passwordFrom < fieldCount);
     for (int i = 0; i < FIELD_COUNT; ++i) {
         SetText(input[i], L"");
         SendMessageW(input[i], EM_SETREADONLY, FALSE, 0);
@@ -842,7 +831,6 @@ void createControls() {
     note = make(L"STATIC", L"", 0);
     accountLabel = make(L"STATIC", L"", 0, SS_RIGHT);
     countLabel = make(L"STATIC", L"", 0);
-    passwordHint = make(L"STATIC", W(SchoolService::PasswordRules()).c_str(), 0, SS_NOPREFIX);
     for (int i = 0; i < NAV_COUNT; ++i) nav[i] = button(L"", NAV + i);
     btnLogout = button(L"Logout", LOGOUT_BUTTON);
     searchField = make(L"EDIT", L"", FIELD + FIELD_COUNT, WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL);

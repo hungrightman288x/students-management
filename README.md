@@ -5,7 +5,7 @@
 ## Chạy nhanh trên Windows 64-bit
 
 1. Giải nén toàn bộ ZIP ra một thư mục riêng. Không ghi đè thư mục Git đang làm việc.
-2. Mở RUN.bat hoặc chạy build/student_management.exe. File EXE đã được biên dịch từ source trong ZIP.
+2. Mở RUN.bat. Script chuyển về thư mục gốc để chương trình đọc đúng thư mục data rồi mở build/student_management.exe.
 3. Mở data/accounts.txt để xem tài khoản mẫu. Mỗi dòng theo dạng username|password|role.
 4. Thử trên bản sao nếu muốn xóa hoặc đổi điểm. Ứng dụng lưu thao tác ngay vào data của thư mục đang chạy.
 
@@ -36,17 +36,14 @@ Với CMake 3.16–3.19, mở Terminal trong build và gõ "ctest --output-on-fa
 | Faculties | Thêm, xem sĩ số từng khoa và sửa tên. Mã khoa bị khóa khi sửa. Không có lệnh xóa khoa. |
 | Scholarships | Chọn khoa hoặc All faculties. Xét tối đa 5 người mỗi khoa, từ 14 tín chỉ. |
 | Password | Cả ba vai trò chỉ đổi mật khẩu của chính mình. Nhập mật khẩu hiện tại, mật khẩu mới và xác nhận mật khẩu mới. |
+| My profile | Giảng viên tự sửa họ tên và email của mình. Mã và ngày sinh giữ nguyên. Sinh viên chỉ xem hồ sơ. |
 | My classes, My grades | Sinh viên xem số tín chỉ mỗi môn và tổng số tín chỉ đã đăng ký. |
 
 Khi thêm sinh viên hoặc giảng viên, admin nhập mật khẩu khởi tạo và xác nhận. Tên đăng nhập trùng mã hồ sơ. Khi sửa, chọn dòng để tự điền dữ liệu. Back thoát chế độ sửa. Refresh đặt lại ô tìm kiếm, sắp xếp, bộ lọc và biểu mẫu. Chọn No trong hộp thoại xóa để giữ dữ liệu.
 
 ## Mật khẩu
 
-- Mật khẩu hiện có vẫn dùng để đăng nhập. Chỉ áp dụng quy tắc mới khi đổi mật khẩu hoặc tạo tài khoản.
-- Dài 8–64 ký tự, không có khoảng trắng. Cần ít nhất một chữ hoa A–Z, một chữ thường a–z, một số 0–9 và một ký tự đặc biệt trong danh sách bên dưới. Không dùng ký tự ngoài các nhóm này.
-
-    !@#$%^&*()-_=+[]{};:,.?/
-
+- Mật khẩu mới không được để trống và không chứa ký tự | (ký tự phân cách của file TXT). Phải nhập lại giống nhau ở ô xác nhận.
 - Sau khi lưu, dùng mật khẩu mới cho lần đăng nhập tiếp theo. Admin chỉ nhập mật khẩu cho người khác khi tạo hồ sơ mới.
 - Nếu đã chỉnh dữ liệu ở bản trước, đóng ứng dụng rồi sao chép nguyên thư mục data của phiên bản đang dùng vào bản mới. Hãy sao lưu trước khi thay thế.
 
@@ -55,5 +52,5 @@ Khi thêm sinh viên hoặc giảng viên, admin nhập mật khẩu khởi tạ
 - Bộ dữ liệu dùng tên không dấu. Counting Sort chỉ xét ký tự đầu tiên sau khoảng trắng, gộp chữ thường và hoa A–Z. Ký tự khác vào nhóm cuối.
 - Tín chỉ tính theo lượt đăng ký. Điểm chưa nhập vẫn là 0 theo định dạng cũ và vẫn tham gia tính trung bình. Giới hạn ID hiện tại là 3 chữ số cho SV, GV, MH, LHP và DK, 2 chữ số cho KH.
 - Mật khẩu vẫn lưu nguyên văn trong TXT. Chỉ dùng dữ liệu demo. Không sử dụng mật khẩu thật.
-- Dùng một phiên ứng dụng trên mỗi thư mục dữ liệu. Nếu gặp file .bak hoặc .tmp còn lại sau sự cố, sao lưu cả thư mục data và đối chiếu các bản trước khi khôi phục. FileBatch hỗ trợ hoàn tác khi ghi lỗi, không bảo đảm phục hồi tự động nếu mất điện.
-- Đọc BAO_VE_DU_AN.txt để ôn bản hiện tại. Tài liệu gốc nằm trong docs/lich-su để tham khảo phiên bản trước.
+- Dùng một phiên ứng dụng trên mỗi thư mục dữ liệu. Mỗi thao tác ghi thẳng vào file TXT tương ứng, chương trình không có cơ chế hoàn tác nếu ghi file lỗi giữa chừng.
+- Đọc BAO_VE_DU_AN.txt để ôn bản hiện tại.

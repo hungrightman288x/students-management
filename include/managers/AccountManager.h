@@ -1,5 +1,4 @@
 #pragma once
-#include "managers/FileBatch.h"
 #include <string>
 #include "models/Account.h"
 #include "managers/Manager.h"
@@ -11,6 +10,6 @@ private:
 
 public:
     AccountManager(const string&);
-    void SaveToFile(FileBatch& batch) const;
+    void SaveToFile() const;
     Account* Login(const string&, const string&) const;
 };

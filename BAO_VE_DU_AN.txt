@@ -3,7 +3,7 @@ PBL2  |  HƯỚNG DẪN ĐỌC CODE VÀ DEMO
 1. Bắt đầu từ đâu?
 
 src/main.cpp
-WinMain gọi UseProjectDirectory để tìm thư mục có data/students.txt, sau đó gọi RunApplication.
+WinMain gọi RunApplication. RUN.bat chuyển về thư mục gốc trước nên chương trình đọc đúng data/.
 
 src/ui/App.cpp
 RunApplication tạo cửa sổ và nhận sự kiện. WM_CREATE tạo control và nạp dữ liệu.
@@ -25,7 +25,6 @@ Faculty::IsValidID kiểm tra KHxx. Một mã đúng định dạng vẫn có th
 src/managers và src/models
 Các Manager kế thừa Manager<T>. List là unordered_map<string,T*>. Manager sở hữu đối tượng
 sau Add thành công. Cấm copy để tránh giải phóng hai lần. Remove xóa luôn đối tượng.
-Detach tách khỏi map nhưng giữ đối tượng để khôi phục được nếu lưu lỗi.
 Model biểu diễn từng thực thể. Enrollment nối Student và CourseSection, chứa Date và Grade.
 CourseSection nối Subject và Teacher. Số tín chỉ lấy từ Subject.
 
@@ -65,22 +64,20 @@ thuộc đúng lớp đang mở. Admin chỉ xem điểm.
 AddPerson dùng một ID cho cả hồ sơ và tài khoản. Mật khẩu do admin nhập hai lần.
 SchoolService::ChangePassword chỉ nhận mật khẩu cũ, mật khẩu mới và phần xác nhận.
 Hàm lấy tài khoản từ current, không nhận ID đích. Cả Admin cũng chỉ đổi mật khẩu của mình.
-CheckPassword đối chiếu mật khẩu hiện tại. CheckPasswordInput kiểm tra hai lần nhập mới
-và yêu cầu 8–64 ký tự với chữ hoa, chữ thường, số và ký tự đặc biệt. Danh sách SPECIAL
-dùng chung cho kiểm tra và hướng dẫn trên giao diện. Quy tắc này áp dụng khi cấp tài khoản
-và đổi mật khẩu, giúp tài khoản mẫu cũ vẫn đăng nhập được. UpdateAndSave ghi thay đổi.
-Nếu lỗi, mật khẩu cũ được giữ nguyên. Dữ liệu TXT là dữ liệu demo, mật khẩu lưu nguyên văn.
-UpdateAndSave thay nội dung đối tượng tại địa chỉ cũ bằng Manager::Update. Khi lỗi thì phục hồi.
+CheckPassword đối chiếu mật khẩu hiện tại. CheckPasswordInput kiểm tra hai lần nhập giống nhau,
+không rỗng và không chứa ký tự phân cách |. Sau đó AccountManager::SaveToFile ghi lại file.
+Dữ liệu TXT là dữ liệu demo, mật khẩu lưu nguyên văn.
+UpdateAndSave thay nội dung đối tượng tại địa chỉ cũ bằng Manager::Update rồi ghi file.
 Xóa hồ sơ có kiểm tra ràng buộc và xóa luôn tài khoản liên kết. Giảng viên còn dạy lớp,
 sinh viên còn đăng ký, môn còn lớp hoặc lớp còn sinh viên đều bị từ chối xóa.
 deleteSelected trên giao diện mở hộp thoại xác nhận với lựa chọn mặc định No.
 Hủy đăng ký sẽ xóa điểm, giảm sĩ số, lưu cả enrollments.txt và course_sections.txt.
 
-include/managers/FileBatch.h và src/managers/FileBatch.cpp
-SaveChanges gọi SaveToFile cho một hoặc hai manager. Stage chuẩn bị đường dẫn .tmp.
-Commit đổi file gốc thành .bak rồi đặt file mới vào vị trí chính. Nếu thao tác sau lỗi thì
-khôi phục bản sao theo thứ tự ngược. SchoolService xử lý phục hồi RAM bằng catch và throw.
-Đây là cơ chế cho ứng dụng TXT đơn người dùng, không phải giao dịch cơ sở dữ liệu hoàn chỉnh.
+Lưu file
+Mỗi Manager có SaveToFile ghi toàn bộ danh sách trong RAM ra đúng file TXT của nó.
+SchoolService thay đổi dữ liệu trong RAM rồi gọi SaveToFile. Thao tác chạm hai loại dữ liệu
+(đăng ký, hủy đăng ký) gọi SaveToFile cho cả enrollments.txt và course_sections.txt.
+Chương trình không hoàn tác nếu ghi file lỗi giữa chừng, vì phần đó nằm ngoài phạm vi đề tài.
 
 5. Code đã dọn
 
@@ -90,9 +87,14 @@ khôi phục bản sao theo thứ tự ngược. SchoolService xử lý phục h
 - Faculty bỏ getFacultyID trùng GetID và bỏ setFacultyID để khóa mã.
 - Bỏ các setter tên/email của Student, Teacher, setter riêng tên khoa, tên môn và
   giảng viên của lớp. Chức năng sửa dùng model hợp lệ cùng ID và UpdateAndSave.
-- Bỏ destructor rỗng, giữ destructor Manager<T> giải phóng con trỏ và FileBatch dọn file tạm.
+- Bỏ destructor rỗng, giữ destructor Manager<T> giải phóng con trỏ.
 - Hai test cũ giữ các kiểm tra nghiệp vụ. Bỏ lệnh in console thủ công, truyền mật khẩu
   ở ca tạo hồ sơ và đổi tên kiểu kết quả học bổng thành StudentResult.
+- Bỏ FileBatch (.tmp/.bak), Manager::Detach và các khối catch phục hồi RAM khi ghi file lỗi.
+  Lý do: nằm ngoài phạm vi OOP và giải thuật. Hướng phát triển: ghi file tạm rồi đổi tên.
+- Bỏ quy tắc độ mạnh mật khẩu (8–64 ký tự, chữ hoa, số, ký tự đặc biệt). Giữ kiểm tra
+  mật khẩu cũ, xác nhận mật khẩu mới và quyền chỉ đổi của chính mình.
+- Bỏ UseProjectDirectory trong main.cpp. RUN.bat đã chuyển về thư mục gốc.
 
 6. Kịch bản demo trên bản sao
 

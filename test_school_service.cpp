@@ -125,28 +125,6 @@ vector<string> EnrollmentIds(const vector<const Enrollment*>& items) {
     return ids;
 }
 
-// Gia lap file khong ghi duoc: thay file bang thu muc cung ten, ofstream se mo that bai.
-// Tra ve noi dung cu de Unblock ghi lai.
-string Block(const fs::path& file) {
-    ifstream in(file);
-    string content((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
-    in.close();
-    fs::remove(file);
-    fs::create_directory(file);
-    return content;
-}
-
-void Unblock(const fs::path& file, const string& content) {
-    fs::remove(file);
-    Write(file, content);
-}
-
-bool FileContains(const fs::path& file, const string& text) {
-    ifstream in(file);
-    string content((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
-    return content.find(text) != string::npos;
-}
-
 bool Near(float a, float b) {
     return fabs(a - b) < 0.001f;
 }
@@ -336,28 +314,21 @@ void TestPasswordFlow() {
     Check(school.Login("GV001", valid)->GetID() == "GV001", "Admin change leaves teacher untouched");
     school.Login("admin", "AdminOwn1!");
     school.ChangePassword("AdminOwn1!", valid, valid);
-    vector<string> rejected = {"Aa1!abc",    string(62, 'b') + "A1!",
-                               "abcdefgh1!", "ABCDEFGH1!",
-                               "abcdefghA!", "Abcdefg1",
-                               "Abcd1! x",   "Abc1!xyz|",
-                               "Abc1!xyz\n"};
+    // Chi tu choi mat khau rong hoac chua ky tu phan cach cua file TXT.
+    vector<string> rejected = {"", "   ", "abc|def", "abc\ndef"};
     for (const string& value : rejected) {
         CheckThrows([&] { school.ChangePassword(valid, value, value); }, "Reject invalid new password");
     }
     CheckThrows(
-        [&] { school.AddStudent("SV088", "User", 1, 1, 2000, "s@test", "KH01", "weak", "weak"); },
-        "Reject weak initial student password");
-    CheckThrows([&] { school.AddTeacher("GV088", "User", 1, 1, 1980, "t@test", "weak", "weak"); },
-                "Reject weak initial teacher password");
+        [&] { school.AddStudent("SV088", "User", 1, 1, 2000, "s@test", "KH01", "", ""); },
+        "Reject empty initial student password");
+    CheckThrows([&] { school.AddTeacher("GV088", "User", 1, 1, 1980, "t@test", "a|b", "a|b"); },
+                "Reject separator in initial teacher password");
     Check(!school.Students().FindByID("SV088") && !school.Teachers().FindByID("GV088"),
           "Rejected passwords do not create profiles");
-    string shortOne = "Abcdef1!";
-    string longOne = string(61, 'b') + "A1!";
-    school.ChangePassword(valid, shortOne, shortOne);
-    Check(school.CurrentUser()->CheckPassword(shortOne), "Minimum length accepted");
-    school.ChangePassword(shortOne, longOne, longOne);
+    school.ChangePassword(valid, "abc", "abc");
     school.Load(dir.string());
-    Check(school.Login("admin", longOne)->GetID() == "admin", "Maximum length accepted");
+    Check(school.Login("admin", "abc")->GetID() == "admin", "Simple password accepted");
     fs::remove_all(dir);
 }
 
@@ -439,16 +410,6 @@ void TestNewFeatures() {
     CheckThrows(
         [&] { s.AddStudent("SV099", "An", 1, 1, 2000, "a@a", "KH04", "Pass2026!|", "Pass2026!|"); },
         "Reject malformed password");
-    string old = Block(dir / "accounts.txt");
-    CheckThrows(
-        [&] { s.AddStudent("SV099", "An", 1, 1, 2000, "a@a", "KH04", "Pass2026!", "Pass2026!"); },
-        "Account file blocked");
-    Check(!s.Students().FindByID("SV099") && !FileContains(dir / "students.txt", "SV099"),
-          "No partial student");
-    CheckThrows([&] { s.ChangePassword("AdminNew1!", "Failed123!", "Failed123!"); },
-                "Rollback password");
-    Unblock(dir / "accounts.txt", old);
-    Check(s.Login("admin", "AdminNew1!")->GetUserRole() == ADMIN, "Password unchanged after failure");
     s.AddStudent("SV099", "An", 1, 1, 2000, "a@a", "KH04", "Pass2026!", "Pass2026!");
     s.AddTeacher("GV003", "Zed", 1, 1, 1980, "t@a", "Teacher2!", "Teacher2!");
     CheckThrows(
@@ -478,23 +439,12 @@ void TestNewFeatures() {
     Check(s.Faculties().FindByID("KH04")->GetFacultyName() == "New name", "Faculty update persisted");
     Check(s.Subjects().FindByID("MH004")->GetSubjectName() == "Logic II", "Subject persisted");
     Check(Near(s.ListStudents("SV099", "", original).front().average, 8.5f), "Weighted score updated");
-    old = Block(dir / "course_sections.txt");
-    CheckThrows([&] { s.CancelEnrollment("DK013"); }, "Cancel rollback");
-    Check(s.Sections().FindByID("LHP005")->GetStudentNumber() == 1 &&
-              s.Enrollments().FindByID("DK013") && FileContains(dir / "enrollments.txt", "DK013"),
-          "Enrollment restored");
-    Unblock(dir / "course_sections.txt", old);
     s.CancelEnrollment("DK013");
     Check(s.Sections().FindByID("LHP005")->GetStudentNumber() == 0, "Cancel reduced section count");
     s.Login("GV003", "Teacher2!");
     s.ChangePassword("Teacher2!", "Reset654@", "Reset654@");
     Check(s.Login("GV003", "Reset654@")->GetID() == "GV003", "New teacher changes own password");
     s.Login("admin", "AdminNew1!");
-    old = Block(dir / "accounts.txt");
-    CheckThrows([&] { s.DeleteStudent("SV099"); }, "Reject partial delete");
-    Check(s.Students().FindByID("SV099") && FileContains(dir / "students.txt", "SV099"),
-          "Student restored");
-    Unblock(dir / "accounts.txt", old);
     s.DeleteStudent("SV099");
     s.DeleteSection("LHP005");
     s.DeleteTeacher("GV003");
@@ -578,59 +528,18 @@ int main() {
         CheckThrows([&] { school.RegisterEnrollment("DK020", "SV001", "LHP001", 1, 9, 2026); },
                     "Sinh vien da co trong lop thi khong dang ky lai");
 
-        cout << "\n--- Ghi file loi thi bo nho tra ve nhu cu ---\n";
+        cout << "\n--- Them va dang ky thi luu xuong file ---\n";
+        school.AddStudent("SV099", "Moi", 1, 1, 2005, "sv099@example.com", "KH01", "abc", "abc");
+        CheckThrows([&] { school.AddStudent("SV099", "Lai", 1, 1, 2005, "x@x", "KH01", "abc", "abc"); },
+                    "Them trung ma sinh vien bi tu choi");
+        school.RegisterEnrollment("DK031", "SV008", "LHP001", 1, 9, 2026);
+        Check(school.Sections().FindByID("LHP001")->GetStudentNumber() == 7, "Dang ky tang si so");
         {
-            string old = Block(dir / "students.txt");
-            CheckThrows(
-                [&] {
-                    school.AddStudent("SV099", "Moi", 1, 1, 2005, "sv099@example.com", "KH01",
-                                      "Abc#2026", "Abc#2026");
-                },
-                "Them sinh vien bao loi khi khong ghi duoc file");
-            Check(school.Students().FindByID("SV099") == nullptr,
-                  "Sinh vien loi khong con trong bo nho");
-            Unblock(dir / "students.txt", old);
-
-            school.AddStudent("SV099", "Moi", 1, 1, 2005, "sv099@example.com", "KH01", "Abc#2026",
-                              "Abc#2026");
-            Check(school.Students().FindByID("SV099") != nullptr,
-                  "Ghi duoc file roi thi them lai cung ma, khong bi bao trung");
-        }
-        {
-            string old = Block(dir / "subjects.txt");
-            CheckThrows([&] { school.AddSubject("MH099", "Hoa", 2); },
-                        "Them mon hoc bao loi khi khong ghi duoc file");
-            Check(school.Subjects().FindByID("MH099") == nullptr, "Mon hoc loi khong con trong bo nho");
-            Unblock(dir / "subjects.txt", old);
-        }
-        {
-            // enrollments.txt loi: khong ghi duoc gi ca.
-            string old = Block(dir / "enrollments.txt");
-            CheckThrows([&] { school.RegisterEnrollment("DK030", "SV008", "LHP001", 1, 9, 2026); },
-                        "Dang ky bao loi khi khong ghi duoc enrollments.txt");
-            Check(school.Enrollments().FindByID("DK030") == nullptr,
-                  "Dang ky loi khong con trong bo nho");
-            Check(school.Sections().FindByID("LHP001")->GetStudentNumber() == 6, "Si so tra ve nhu cu");
-            Unblock(dir / "enrollments.txt", old);
-        }
-        {
-            // enrollments.txt ghi duoc, course_sections.txt loi: enrollments.txt phai duoc ghi lai nhu
-            // cu.
-            string old = Block(dir / "course_sections.txt");
-            CheckThrows([&] { school.RegisterEnrollment("DK031", "SV008", "LHP001", 1, 9, 2026); },
-                        "Dang ky bao loi khi khong ghi duoc course_sections.txt");
-            Check(school.Enrollments().FindByID("DK031") == nullptr,
-                  "Dang ky loi khong con trong bo nho (file 2)");
-            Check(school.Sections().FindByID("LHP001")->GetStudentNumber() == 6,
-                  "Si so tra ve nhu cu (file 2)");
-            Check(!FileContains(dir / "enrollments.txt", "DK031"),
-                  "enrollments.txt duoc ghi lai, khong lech voi course_sections.txt");
-            Unblock(dir / "course_sections.txt", old);
-
-            school.RegisterEnrollment("DK031", "SV008", "LHP001", 1, 9, 2026);
-            Check(school.Sections().FindByID("LHP001")->GetStudentNumber() == 7 &&
-                      FileContains(dir / "enrollments.txt", "DK031"),
-                  "Ghi duoc file roi thi dang ky lai thanh cong");
+            SchoolService reloaded;
+            reloaded.Load(dir.string());
+            Check(reloaded.Students().FindByID("SV099") && reloaded.Enrollments().FindByID("DK031") &&
+                      reloaded.Sections().FindByID("LHP001")->GetStudentNumber() == 7,
+                  "Nap lai tu file van thay sinh vien, dang ky va si so moi");
         }
 
         cout << "\n--- Giao vien sua diem ---\n";

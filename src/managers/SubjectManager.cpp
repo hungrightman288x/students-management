@@ -55,8 +55,8 @@ void SubjectManager::LoadFromFile() {
     }
 }
 
-void SubjectManager::SaveToFile(FileBatch& batch) const {
-    ofstream file(batch.Stage(FileName));
+void SubjectManager::SaveToFile() const {
+    ofstream file(FileName);
 
     if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);

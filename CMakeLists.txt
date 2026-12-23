@@ -23,7 +23,6 @@ add_library(student_core STATIC
     src/models/Student.cpp
     src/models/Subject.cpp
     src/models/Teacher.cpp
-    src/managers/FileBatch.cpp
     src/managers/AccountManager.cpp
     src/managers/CourseSectionManager.cpp
     src/managers/EnrollmentManager.cpp

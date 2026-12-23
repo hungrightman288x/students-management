@@ -87,7 +87,6 @@ public:
     void UpdateGrade(const string& sectionId, const string& enrollmentId, float attendance,
                      float midterm, float final);
 
-    static string PasswordRules();
     void ChangePassword(const string& oldPassword, const string& password, const string& confirm);
     int MyCredits() const;
 

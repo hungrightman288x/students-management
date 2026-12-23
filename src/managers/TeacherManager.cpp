@@ -57,8 +57,8 @@ void TeacherManager::LoadFromFile() {
     }
 }
 
-void TeacherManager::SaveToFile(FileBatch& batch) const {
-    ofstream file(batch.Stage(FileName));
+void TeacherManager::SaveToFile() const {
+    ofstream file(FileName);
 
     if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);

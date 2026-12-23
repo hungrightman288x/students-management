@@ -25,7 +25,6 @@ public:
 
     T* FindByID(const string& id) const;
 
-    T* Detach(const string& id);
     const unordered_map<string, T*>& GetAll() const { return this->List; }
 };
 

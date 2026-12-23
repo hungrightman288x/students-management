@@ -69,8 +69,8 @@ Account* AccountManager::Login(const string& username, const string& password) c
     }
     return found;
 }
-void AccountManager::SaveToFile(FileBatch& batch) const {
-    ofstream file(batch.Stage(FileName));
+void AccountManager::SaveToFile() const {
+    ofstream file(FileName);
     for (const auto& entry : List) {
         const Account& a = *entry.second;
         string role = "STUDENT";

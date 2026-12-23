@@ -109,8 +109,8 @@ void EnrollmentManager::LoadFromFile(const StudentManager& students,
     }
 }
 
-void EnrollmentManager::SaveToFile(FileBatch& batch) const {
-    ofstream file(batch.Stage(FileName));
+void EnrollmentManager::SaveToFile() const {
+    ofstream file(FileName);
 
     if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);

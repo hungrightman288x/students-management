@@ -1,5 +1,4 @@
 #pragma once
-#include "managers/FileBatch.h"
 #include "managers/Manager.h"
 #include "managers/FacultyManager.h"
 #include "models/Student.h"
@@ -10,6 +9,6 @@ private:
     void LoadFromFile(const FacultyManager&);
 
 public:
-    void SaveToFile(FileBatch& batch) const;
+    void SaveToFile() const;
     StudentManager(const string&, const FacultyManager&);
 };

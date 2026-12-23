@@ -74,15 +74,6 @@ template <typename T> T* Manager<T>::FindByID(const string& id) const {
     return it->second;
 }
 
-// Tach khoi map, giu doi tuong de co the them lai neu ghi file loi.
-template <typename T> T* Manager<T>::Detach(const string& id) {
-    auto it = List.find(id);
-    if (it == List.end()) return nullptr;
-    T* item = it->second;
-    List.erase(it);
-    return item;
-}
-
 // Explicit template instantiation
 template class Manager<Student>;
 template class Manager<Teacher>;
