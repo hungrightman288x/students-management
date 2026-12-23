@@ -3,22 +3,24 @@
 #include <fstream>
 #include <stdexcept>
 using namespace std;
-CourseSectionManager::CourseSectionManager(const string& FileName, const SubjectManager& subjects, const TeacherManager& teachers) : FileName(FileName){
+CourseSectionManager::CourseSectionManager(const string& FileName, const SubjectManager& subjects,
+                                           const TeacherManager& teachers)
+    : FileName(FileName) {
     this->LoadFromFile(subjects, teachers);
 }
-CourseSectionManager::~CourseSectionManager(){}
-void CourseSectionManager::LoadFromFile(const SubjectManager& subjects, const TeacherManager& teachers){
+
+void CourseSectionManager::LoadFromFile(const SubjectManager& subjects, const TeacherManager& teachers) {
     ifstream file(FileName);
 
-    if(!file.is_open()){
+    if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);
     }
     string line;
-    while(getline(file, line)){
-        if(!line.empty() && line.back() == '\r'){
+    while (getline(file, line)) {
+        if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
-        if(line.empty()){
+        if (line.empty()) {
             continue;
         }
 
@@ -26,17 +28,16 @@ void CourseSectionManager::LoadFromFile(const SubjectManager& subjects, const Te
         string MaxStudentText, StudentNumberText;
         stringstream row(line);
 
-        if( !getline(row, CourseSectionID, '|') || !getline(row, SubjectID, '|') || !getline(row, TeacherID, '|') ||
-            !getline(row, MaxStudentText, '|') || !getline(row, StudentNumberText) || StudentNumberText.find('|') != string::npos)
-        {
+        if (!getline(row, CourseSectionID, '|') || !getline(row, SubjectID, '|') ||
+            !getline(row, TeacherID, '|') || !getline(row, MaxStudentText, '|') ||
+            !getline(row, StudentNumberText) || StudentNumberText.find('|') != string::npos) {
             throw invalid_argument("Dong lop hoc phan khong dung dinh dang");
         }
 
         size_t MaxStudentEnd = 0, StudentNumberEnd = 0;
         int MaxStudent = stoi(MaxStudentText, &MaxStudentEnd);
         int StudentNumber = stoi(StudentNumberText, &StudentNumberEnd);
-        if (MaxStudentEnd != MaxStudentText.size() ||
-            StudentNumberEnd != StudentNumberText.size()) {
+        if (MaxStudentEnd != MaxStudentText.size() || StudentNumberEnd != StudentNumberText.size()) {
             throw invalid_argument("Suc chua va si so khong duoc co ky tu thua");
         }
 
@@ -48,9 +49,10 @@ void CourseSectionManager::LoadFromFile(const SubjectManager& subjects, const Te
             throw invalid_argument("Ma giang vien khong ton tai: " + TeacherID);
         }
 
-        CourseSection* section = new CourseSection(CourseSectionID, SubjectID, TeacherID, MaxStudent, StudentNumber);
+        CourseSection* section =
+            new CourseSection(CourseSectionID, SubjectID, TeacherID, MaxStudent, StudentNumber);
 
-        if (!Add(section)){
+        if (!Add(section)) {
             delete section;
             throw invalid_argument("Trung ma lop hoc phan: " + CourseSectionID);
         }
@@ -61,9 +63,8 @@ void CourseSectionManager::LoadFromFile(const SubjectManager& subjects, const Te
     }
 }
 
-
-void CourseSectionManager::SaveToFile() const {
-    ofstream file(this->FileName);
+void CourseSectionManager::SaveToFile(FileBatch& batch) const {
+    ofstream file(batch.Stage(FileName));
 
     if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);
@@ -72,14 +73,11 @@ void CourseSectionManager::SaveToFile() const {
     for (const auto& pair : this->List) {
         const CourseSection* section = pair.second;
 
-        file << section->GetID() << "|"
-             << section->GetSubjectId() << "|"
-             << section->GetTeacherId() << "|"
-             << section->GetMaxStudents() << "|"
-             << section->GetStudentNumber() << "\n";
+        file << section->GetID() << "|" << section->GetSubjectId() << "|" << section->GetTeacherId()
+             << "|" << section->GetMaxStudents() << "|" << section->GetStudentNumber() << "\n";
     }
 
-    file.flush();
+    file.close();
 
     if (!file) {
         throw runtime_error("Loi khi ghi file lop hoc phan");

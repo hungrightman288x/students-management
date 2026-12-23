@@ -1,38 +1,17 @@
-
+#define NOMINMAX
 #include "ui/App.h"
 #include "ui/Controls.h"
 #include "services/SchoolService.h"
-
-#include <commctrl.h>
 #include <algorithm>
-#include <string>
-#include <vector>
+#include <commctrl.h>
 #include <stdexcept>
-
+#include <unordered_map>
 using namespace std;
 using namespace ui;
 
-// File nay chi lo giao dien: ve tung trang, doc o nhap, goi SchoolService va hien ket qua.
-// Moi quy tac nghiep vu (quyen, trung ma, si so, luu file...) nam trong SchoolService.
-
 namespace {
-
-enum {
-    LOGIN = 100,
-    LOGOUT = 101,
-
-    NAV0 = 200,
-    NAV_COUNT = 7,
-
-    APPLY = 300,
-    REFRESH = 301,
-    BACK = 302,
-
-    LIST = 400,
-    FIELD = 500
-};
-
 enum class Page {
+    Login,
     Profile,
     Classes,
     Grades,
@@ -41,942 +20,1001 @@ enum class Page {
     Subjects,
     Sections,
     Enrollments,
-    Scholarships
+    Faculties,
+    Scholarships,
+    Password
 };
 
-const int FIELD_COUNT = 8;
+enum {
+    LOGIN_BUTTON = 100,
+    LOGOUT_BUTTON,
+    APPLY,
+    REFRESH,
+    BACK,
+    REMOVE_ROW,
+    SEARCH,
+    SORT_BOX,
+    FILTER_BOX,
+    TABLE,
+    NAV = 200,
+    FIELD = 300
+};
 
-// ---------- Control ----------
-HWND wnd = nullptr;
-HWND headline = nullptr;
-HWND note = nullptr;
-HWND list = nullptr;
-
-HWND input[FIELD_COUNT]{};
-HWND caption[FIELD_COUNT]{};
-HWND nav[NAV_COUNT]{};
-
-HWND btnApply = nullptr;
-HWND btnRefresh = nullptr;
-HWND btnBack = nullptr;
-HWND btnLogin = nullptr;
-HWND btnLogout = nullptr;
-
-HFONT regular = nullptr;
-HFONT strong = nullptr;
-HBRUSH background = nullptr;
-
-// ---------- Trang thai ----------
+const int FIELD_COUNT = 9;
+const int NAV_COUNT = 9;
 SchoolService school;
+Page page = Page::Login;
+string activeClass, editingId, searchId;
+vector<Page> pages;
+vector<string> rowIds, filterIds;
+vector<int> widths;
+int fieldCount = 0;
+bool drawing = false;
 
-Page page = Page::Profile;
-string activeClass;       // lop giao vien dang mo
-bool editingPerson = false;
-string editingId;
-vector<string> rowIds;    // ma doi tuong cua tung dong trong ListView
-
-// =====================================================
-// TIEN ICH CHO MAN HINH NAY
-// =====================================================
+HWND wnd, headline, accountLabel, note, list, countLabel;
+HWND passwordHint;
+HWND searchField, searchButton, filterBox, sortBox;
+HWND btnLogin, btnLogout, btnApply, btnBack, btnRefresh, btnDelete;
+HWND input[FIELD_COUNT], caption[FIELD_COUNT], nav[NAV_COUNT];
+HFONT regular, strong;
+HBRUSH background, sidebar;
 
 const Account& user() {
-    const Account* a = school.CurrentUser();
-    if (!a) throw runtime_error("Login required");
-    return *a;
+    if (!school.CurrentUser()) throw runtime_error("Login required");
+    return *school.CurrentUser();
 }
 
-void error(const string& e) {
-    MessageBoxW(wnd, W(e).c_str(), L"Student Management - Error", MB_OK | MB_ICONERROR);
+void error(const string& message) {
+    MessageBoxW(wnd, W(message).c_str(), L"Student Management", MB_OK | MB_ICONERROR);
 }
 
-void info(const wstring& s) {
-    SetText(note, s);
+void info(const wstring& text) {
+    SetText(note, text);
+}
+string val(int i) {
+    return U(ReadText(input[i]));
+}
+int number(int i) {
+    return ParseInt(val(i));
+}
+void put(int i, const string& text) {
+    SetText(input[i], W(text));
+}
+void putNumber(int i, int n) {
+    SetText(input[i], to_wstring(n));
 }
 
-void col(int i, const wchar_t* name, int width) {
-    AddColumn(list, i, name, width);
+wstring facultyText(const string& id) {
+    const Faculty* f = school.Faculties().FindByID(id);
+    return f ? W(id + " - " + f->GetFacultyName()) : W(id);
 }
 
-void row(const vector<wstring>& cells, const string& id = "") {
-    if (cells.empty()) return;
+// Giu ma thuc cua tung dong. Sau khi loc/sap xep, vi tri dong co the doi.
+void row(const vector<wstring>& cells, const string& id) {
     AddRow(list, cells);
     rowIds.push_back(id);
 }
 
-void clearList() {
-    ClearListView(list);
-    rowIds.clear();
-}
-
 string picked() {
     int i = SelectedRow(list);
-    if (i >= 0 && i < (int)rowIds.size()) return rowIds[i];
-    return "";
+    if (i < 0 || i >= static_cast<int>(rowIds.size())) return "";
+    return rowIds[i];
 }
 
-string val(int i) {
-    return U(ReadText(input[i]));
+void col(const wchar_t* name, int width) {
+    AddColumn(list, static_cast<int>(widths.size()), name, width);
+    widths.push_back(width);
 }
 
-int integer(int i) {
-    return ParseInt(val(i));
+bool canSearch() {
+    return page == Page::Students || page == Page::Teachers || page == Page::Subjects ||
+           page == Page::Sections || page == Page::Enrollments;
 }
 
-float decimal(int i) {
-    return ParseScore(val(i));
+bool canSort() {
+    return page == Page::Students || page == Page::Teachers;
+}
+bool byFaculty() {
+    return page == Page::Students || page == Page::Scholarships;
+}
+bool canFilter() {
+    return byFaculty() || page == Page::Enrollments ||
+           (page == Page::Grades && user().GetUserRole() == ADMIN);
 }
 
-// Hien cac o nhap theo nhan; action rong thi an nut Apply.
-void configure(const vector<wstring>& labels, const wstring& action) {
-    for (int i = 0; i < FIELD_COUNT; ++i) {
-        bool yes = i < (int)labels.size();
+// Tinh bo cuc o moc 96 DPI. Chi doi sang pixel khi dat control.
+int uiDpi = 96;
 
-        Show(caption[i], yes);
-        Show(input[i], yes);
+int px(int value) {
+    return MulDiv(value, uiDpi, 96);
+}
 
-        if (yes) {
-            SetText(caption[i], labels[i]);
-            SetText(input[i], L"");
+// Khong sao chep vung anh cu hoac ve tung o khi cac o khac con dang di chuyen.
+void place(HWND control, int x, int y, int width, int height) {
+    SetWindowPos(control, nullptr, px(x), px(y), px(width), px(height),
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS);
+}
+
+// Bo tri lai khi doi trang hoac thay doi kich thuoc cua so.
+void arrangeControls() {
+    RECT rect;
+    GetClientRect(wnd, &rect);
+    int w = MulDiv(rect.right, 96, uiDpi);
+    int h = MulDiv(rect.bottom, 96, uiDpi);
+    int x = 210, area = w - x - 22;
+    int middle = (w - 340) / 2;
+    bool login = page == Page::Login;
+    bool password = page == Page::Password;
+    int titleX = login ? middle : x;
+    place(headline, titleX, login ? h / 2 - 170 : 14, login ? 380 : area - 305, 40);
+    place(accountLabel, w - 310, 23, 168, 28);
+    place(btnLogout, w - 127, 13, 105, 37);
+    place(btnLogin, middle, h / 2 + 57, 340, 40);
+    place(note, login ? middle : x, login ? h / 2 + 113 : h - 39, login ? 410 : area, 34);
+
+    for (int i = 0; i < NAV_COUNT; ++i) place(nav[i], 14, 18 + i * 46, 165, 37);
+    place(btnRefresh, 14, h - 61, 165, 37);
+
+    int pos = x;
+    if (canSearch()) {
+        place(searchField, pos, 66, 146, 30);
+        place(searchButton, pos + 151, 65, 95, 32);
+        pos += 258;
+    }
+    if (canFilter()) {
+        int boxWidth = canSort() ? area - 456 : std::min(395, x + area - pos);
+        place(filterBox, pos, 66, boxWidth, 340);
+    }
+    if (canSort()) place(sortBox, x + area - 185, 66, 185, 260);
+
+    int top = (canSearch() || canFilter()) ? 110 : 67;
+    int columns = fieldCount <= 3 ? 3 : 5;
+    int rows = (fieldCount + columns - 1) / columns;
+    int formTop = h - 105 - rows * 62;
+    if (login) formTop = h / 2 - 95;
+    if (password) {
+        formTop = 104;
+        place(passwordHint, x + 370, formTop + 70, area - 380, 205);
+    } else if (page == Page::Students || page == Page::Teachers) {
+        // Giu huong dan ngay duoi hai o mat khau khi tao ho so.
+        if (editingId.empty()) {
+            formTop -= 54;
+            place(passwordHint, x, formTop + rows * 62, area, 52);
         }
     }
+    for (int i = 0; i < fieldCount; ++i) {
+        int fieldWidth = area / columns;
+        int fx = x + (i % columns) * fieldWidth;
+        int fy = formTop + (i / columns) * 62;
+        if (login || password) {
+            fieldWidth = 350;
+            fx = login ? middle : x;
+            fy = formTop + i * 70;
+        }
+        place(caption[i], fx, fy, fieldWidth - 8, 21);
+        place(input[i], fx, fy + 21, fieldWidth - 10, 30);
+    }
+    int buttonY = password ? formTop + fieldCount * 70 + 5 : h - 92;
+    place(btnApply, x, buttonY, 222, 38);
+    place(btnBack, x + 236, buttonY, 164, 38);
+    place(btnDelete, x + area - 175, buttonY, 175, 38);
+    if (login || password) return;
 
-    Show(btnApply, !action.empty());
+    int bottom = formTop - 14;
+    if (fieldCount == 0 && !IsWindowVisible(btnApply) && !IsWindowVisible(btnBack)) bottom = h - 48;
+    place(list, x, top, area, std::max(90, bottom - top - 30));
+    place(countLabel, x, bottom - 24, area, 24);
+    int total = 0;
+    for (int width : widths) total += width;
+    int available = px(area) - GetSystemMetrics(SM_CXVSCROLL) - px(8);
+    for (int i = 0; i < static_cast<int>(widths.size()); ++i) {
+        int width = std::max(widths[i] * available / total, px(widths[i]) * 3 / 4);
+        ListView_SetColumnWidth(list, i, width);
+    }
+}
+
+// Ca man hinh dang nhap va doi mat khau cung phai qua buoc ve lai nay.
+void layout() {
+    if (!btnLogin) return;
+    arrangeControls();
+    RedrawWindow(wnd, nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+}
+
+void configure(const vector<wstring>& labels, const wstring& action, int passwordFrom = FIELD_COUNT) {
+    fieldCount = static_cast<int>(labels.size());
+    Show(passwordHint, page != Page::Login && passwordFrom < fieldCount);
+    for (int i = 0; i < FIELD_COUNT; ++i) {
+        SetText(input[i], L"");
+        SendMessageW(input[i], EM_SETREADONLY, FALSE, 0);
+        SendMessageW(input[i], EM_SETPASSWORDCHAR, i >= passwordFrom ? L'*' : 0, 0);
+        if (i < fieldCount) SetText(caption[i], labels[i]);
+        Show(caption[i], i < fieldCount);
+        Show(input[i], i < fieldCount);
+    }
     SetText(btnApply, action);
+    Show(btnApply, !action.empty());
+    Show(btnBack, false);
+    Show(btnDelete, false);
 }
 
-// Hien thi "KH01 - Ten khoa"; neu khong tim thay chi hien ma khoa.
-wstring facultyText(const string& id) {
-    const Faculty* f = school.Faculties().FindByID(id);
-    if (!f) return W(id);
-    return W(f->GetID() + " - " + f->getFacultyName());
-}
-
-// =====================================================
-// MENU BEN TRAI
-// =====================================================
-
-const vector<Page>& navPages() {
-    static const vector<Page> student = {Page::Profile, Page::Classes, Page::Grades};
-    static const vector<Page> teacher = {Page::Profile, Page::Classes};
-    static const vector<Page> admin = {
-        Page::Students, Page::Teachers, Page::Subjects, Page::Sections,
-        Page::Enrollments, Page::Grades, Page::Scholarships
-    };
-
-    Role r = user().GetUserRole();
-    if (r == STUDENT) return student;
-    if (r == TEACHER) return teacher;
-    return admin;
-}
-
-void navSetup() {
-    vector<wstring> labels;
-    Role r = user().GetUserRole();
-
-    if (r == STUDENT) {
-        labels = {L"My profile", L"My classes", L"My grades"};
+void setupNav() {
+    Role role = user().GetUserRole();
+    vector<wstring> names;
+    wstring title;
+    if (role == ADMIN) {
+        title = L"Admin";
+        pages = {Page::Students, Page::Teachers,  Page::Subjects,     Page::Sections, Page::Enrollments,
+                 Page::Grades,   Page::Faculties, Page::Scholarships, Page::Password};
+        names = {L"Students",      L"Teachers",  L"Subjects",     L"Sections", L"Enrollments",
+                 L"Grades (view)", L"Faculties", L"Scholarships", L"Password"};
+    } else if (role == TEACHER) {
+        title = L"Teacher";
+        pages = {Page::Profile, Page::Classes, Page::Password};
+        names = {L"My profile", L"My classes", L"Password"};
+    } else {
+        title = L"Student";
+        pages = {Page::Profile, Page::Classes, Page::Grades, Page::Password};
+        names = {L"My profile", L"My classes", L"My grades", L"Password"};
     }
-    else if (r == TEACHER) {
-        labels = {L"My profile", L"My classes"};
-    }
-    else {
-        labels = {
-            L"Students", L"Teachers", L"Subjects", L"Sections",
-            L"Enrollments", L"Grades (view)", L"Scholarships"
-        };
-    }
-
+    SetText(accountLabel, title + L"  /  " + W(user().GetID()));
     for (int i = 0; i < NAV_COUNT; ++i) {
-        Show(nav[i], i < (int)labels.size());
-        if (i < (int)labels.size()) SetText(nav[i], labels[i]);
+        if (i < static_cast<int>(names.size())) SetText(nav[i], names[i]);
+        Show(nav[i], i < static_cast<int>(names.size()));
     }
 }
 
-void enter(Page next);
-
-void chooseNav(int i) {
-    const vector<Page>& pages = navPages();
-    if (i >= 0 && i < (int)pages.size()) enter(pages[i]);
+void addChoice(HWND box, const wstring& text) {
+    SendMessageW(box, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
 }
 
-// =====================================================
-// VE TUNG TRANG
-// =====================================================
+void setupTools() {
+    searchId.clear();
+    SetText(searchField, L"");
+    SendMessageW(searchField, EM_SETCUEBANNER, TRUE, (LPARAM)L"Enter ID");
+    Show(searchField, canSearch());
+    Show(searchButton, canSearch());
+    Show(sortBox, canSort());
+    Show(filterBox, canFilter());
+    SendMessageW(sortBox, CB_RESETCONTENT, 0, 0);
+    SendMessageW(filterBox, CB_RESETCONTENT, 0, 0);
+    filterIds.clear();
+    if (canSort()) {
+        addChoice(sortBox, L"Sort: original");
+        addChoice(sortBox, L"Initial: A to Z");
+        addChoice(sortBox, L"Initial: Z to A");
+        if (page == Page::Students) {
+            addChoice(sortBox, L"Average: low to high");
+            addChoice(sortBox, L"Average: high to low");
+        }
+        SendMessageW(sortBox, CB_SETCURSEL, 0, 0);
+    }
+    if (canFilter()) {
+        addChoice(filterBox, byFaculty() ? L"All faculties" : L"All sections");
+        filterIds.push_back("");
+        if (byFaculty()) {
+            for (const auto& entry : school.Faculties().GetAll()) filterIds.push_back(entry.first);
+        } else {
+            for (const auto& entry : school.Sections().GetAll()) filterIds.push_back(entry.first);
+        }
+        sort(filterIds.begin() + 1, filterIds.end());
+        for (size_t i = 1; i < filterIds.size(); ++i) {
+            const string& id = filterIds[i];
+            addChoice(filterBox, byFaculty() ? facultyText(id) : W(id));
+        }
+        SendMessageW(filterBox, CB_SETCURSEL, 0, 0);
+    }
+}
 
+string selectedFilter() {
+    int i = static_cast<int>(SendMessageW(filterBox, CB_GETCURSEL, 0, 0));
+    if (i < 0 || i >= static_cast<int>(filterIds.size())) return "";
+    return filterIds[i];
+}
+
+ListOrder selectedOrder() {
+    switch (SendMessageW(sortBox, CB_GETCURSEL, 0, 0)) {
+        case 1:
+            return ListOrder::NameAsc;
+        case 2:
+            return ListOrder::NameDesc;
+        case 3:
+            return ListOrder::ScoreAsc;
+        case 4:
+            return ListOrder::ScoreDesc;
+        default:
+            return ListOrder::Original;
+    }
+}
+
+// CAC TRANG HIEN THI
 void showProfile() {
-    const Account& a = user();
-    const string id = a.GetID();
-
+    string id = user().GetID();
     SetText(headline, L"Personal profile");
-
-    col(0, L"ID", 120);
-    col(1, L"Name", 250);
-    col(2, L"Date of birth", 130);
-    col(3, L"Email", 240);
-
-    if (a.GetUserRole() == STUDENT) {
-        col(4, L"Faculty", 200);
-
+    col(L"ID", 90);
+    col(L"Full name", 180);
+    col(L"Date of birth", 118);
+    col(L"Email", 220);
+    if (user().GetUserRole() == STUDENT) {
         const Student* s = school.Students().FindByID(id);
-        if (!s) throw runtime_error("Student profile missing");
-
-        row({
-            W(s->GetID()), W(s->GetFullName()),
-            W(s->GetDateOfBirth().to_string()), W(s->GetEmail()),
-            facultyText(s->GetFacultyID())
-        }, id);
-
-        info(L"Your personal information is read-only.");
-    }
-    else if (a.GetUserRole() == TEACHER) {
+        col(L"Faculty", 180);
+        row({W(id), W(s->GetFullName()), W(s->GetDateOfBirth().to_string()), W(s->GetEmail()),
+             facultyText(s->GetFacultyID())},
+            id);
+        info(L"Your profile is read-only.");
+    } else {
         const Teacher* t = school.Teachers().FindByID(id);
-        if (!t) throw runtime_error("Teacher profile missing");
-
-        row({
-            W(t->GetID()), W(t->GetFullName()),
-            W(t->GetDateOfBirth().to_string()), W(t->GetEmail())
-        }, id);
-
-        configure({L"New full name", L"New email"}, L"Update my profile");
-        info(L"Leave a field empty to keep its current value.");
+        row({W(id), W(t->GetFullName()), W(t->GetDateOfBirth().to_string()), W(t->GetEmail())}, id);
+        configure({L"Full name", L"Email"}, L"Update my profile");
+        put(0, t->GetFullName());
+        put(1, t->GetEmail());
     }
 }
 
 void showClasses() {
-    const Role r = user().GetUserRole();
-
     SetText(headline, L"Course sections");
-
-    col(0, L"Section", 110);
-    col(1, L"Subject", 260);
-    col(2, L"Teacher", 255);
-    col(3, L"Students", 95);
-
-    // SchoolService da loc theo vai tro: giao vien thay lop minh day, sinh vien thay lop da dang ky.
+    info(L"Your registered course sections.");
+    col(L"Section", 100);
+    col(L"Subject", 235);
+    col(L"Credits", 80);
+    col(L"Teacher", 185);
+    col(L"Students", 95);
     for (const CourseSection* c : school.GetVisibleSections()) {
         const Subject* s = school.Subjects().FindByID(c->GetSubjectId());
         const Teacher* t = school.Teachers().FindByID(c->GetTeacherId());
-
-        row({
-            W(c->GetID()),
-            s ? W(s->GetSubjectName()) : W(c->GetSubjectId()),
-            t ? W(t->GetFullName()) : W(c->GetTeacherId()),
-            to_wstring(c->GetStudentNumber())
-        }, c->GetID());
+        row({W(c->GetID()), W(s->GetSubjectName()), to_wstring(s->GetCredits()), W(t->GetFullName()),
+             to_wstring(c->GetStudentNumber())},
+            c->GetID());
     }
-
-    if (r == TEACHER) {
-        configure({}, L"View students in selected class");
-        info(L"Select a class and click View students, or double-click a class.");
-    }
-    else {
-        info(L"Your registered course sections.");
+    if (user().GetUserRole() == TEACHER) {
+        configure({}, L"View students");
+        info(L"Select a class and click View students, or double-click the row.");
     }
 }
 
 void showGrades() {
-    const Role r = user().GetUserRole();
-
-    if (r == TEACHER) {
-        if (activeClass.empty()) {
-            enter(Page::Classes);
-            info(L"Please select a class first.");
-            return;
-        }
-
-        SetText(headline, L"Students and grades - " + W(activeClass));
+    Role r = user().GetUserRole();
+    string section = r == TEACHER ? activeClass : selectedFilter();
+    SetText(headline, r == TEACHER ? L"Grades  /  " + W(section) : L"Grades");
+    if (r != STUDENT) {
+        col(L"ID", 78);
+        col(L"Student", 160);
     }
-    else {
-        SetText(headline, L"Grades");
+    if (r != TEACHER) {
+        col(L"Section", 85);
+        col(L"Subject", 170);
     }
-
-    // Sinh vien: xem mon hoc cua minh.
-    // Giao vien: lop chi co mot mon, nen xem ten sinh vien.
-    // Admin: can ca sinh vien lan mon hoc.
-    const bool showStudent = (r != STUDENT);
-    const bool showSubject = (r != TEACHER);
-
-    int column = 0;
-    col(column++, L"No.", 55);
-
-    if (showStudent && showSubject) {
-        col(column++, L"Student", 160);
-        col(column++, L"Subject", 170);
-    }
-    else if (showStudent) {
-        col(column++, L"Student", 195);
-    }
-    else {
-        col(column++, L"Subject", 195);
-    }
-
-    const int scoreWidth = (showStudent && showSubject) ? 85 : 100;
-
-    col(column++, L"Attendance", scoreWidth + 10);
-    col(column++, L"Midterm", scoreWidth);
-    col(column++, L"Final", scoreWidth);
-    col(column++, L"Total", scoreWidth);
-
-    int index = 0;
-
-    // SchoolService kiem tra quyen va loc: sinh vien chi thay diem cua minh,
-    // giao vien chi thay lop dang mo (va phai la lop minh day), admin thay tat ca.
-    const string section = (r == TEACHER) ? activeClass : "";
-
+    if (r == STUDENT) col(L"Credits", 85);
+    col(L"Attendance", 105);
+    col(L"Midterm", 85);
+    col(L"Final", 65);
+    col(L"Total", 65);
     for (const Enrollment* e : school.GetVisibleEnrollments(section)) {
-        const CourseSection* c = school.Sections().FindByID(e->GetCourseSectionId());
-        const Grade& g = e->GetScore();
-
         vector<wstring> cells;
-        cells.push_back(to_wstring(++index));
-
-        if (showStudent) {
+        if (r != STUDENT) {
             const Student* s = school.Students().FindByID(e->GetStudentId());
-            cells.push_back(s ? W(s->GetFullName()) : W(e->GetStudentId()));
+            cells.push_back(W(s->GetID()));
+            cells.push_back(W(s->GetFullName()));
         }
-
-        if (showSubject) {
-            const Subject* subject = school.Subjects().FindByID(c->GetSubjectId());
-
-            // Kem ma lop hoc phan de phan biet cac lop cung mon.
-            cells.push_back(
-                (subject ? W(subject->GetSubjectName()) : W(c->GetSubjectId())) +
-                L" (" + W(c->GetID()) + L")"
-            );
+        if (r != TEACHER) {
+            const CourseSection* c = school.Sections().FindByID(e->GetCourseSectionId());
+            const Subject* s = school.Subjects().FindByID(c->GetSubjectId());
+            cells.push_back(W(c->GetID()));
+            cells.push_back(W(s->GetSubjectName()));
+            if (r == STUDENT) cells.push_back(to_wstring(s->GetCredits()));
         }
-
+        const Grade& g = e->GetScore();
         cells.push_back(FormatScore(g.GetAttendance()));
         cells.push_back(FormatScore(g.GetMidterm()));
         cells.push_back(FormatScore(g.GetFinal()));
         cells.push_back(FormatScore(g.GetTotal()));
-
         row(cells, e->GetID());
     }
-
     if (r == TEACHER) {
         configure({L"Attendance (0-10)", L"Midterm (0-10)", L"Final (0-10)"}, L"Save grades");
         Show(btnBack, true);
-        info(L"Select a student, edit the scores, then click Save.");
-    }
-    else {
+        info(L"Select a student before entering scores.");
+    } else
         info(L"Grades are read-only.");
+}
+
+void personFields(bool editing) {
+    bool student = page == Page::Students;
+    vector<wstring> labels = {student ? L"Student ID (SVxxx)" : L"Teacher ID (GVxxx)",
+                              L"Full name",
+                              L"Day",
+                              L"Month",
+                              L"Year",
+                              L"Email"};
+    if (student) labels.push_back(L"Faculty ID (KHxx)");
+    int pass = static_cast<int>(labels.size());
+    if (!editing) {
+        labels.push_back(L"Initial password");
+        labels.push_back(L"Confirm password");
     }
+    configure(labels, editing ? L"Save changes" : (student ? L"Add student" : L"Add teacher"), pass);
 }
 
 void showStudents() {
     SetText(headline, L"Manage students");
-
-    col(0, L"Student ID", 115);
-    col(1, L"Full name", 205);
-    col(2, L"Date of birth", 130);
-    col(3, L"Email", 240);
-    col(4, L"Faculty", 200);
-
-    for (const auto& kv : school.Students().GetAll()) {
-        const Student* s = kv.second;
-
-        row({
-            W(s->GetID()), W(s->GetFullName()),
-            W(s->GetDateOfBirth().to_string()), W(s->GetEmail()),
-            facultyText(s->GetFacultyID())
-        }, s->GetID());
+    col(L"Student ID", 99);
+    col(L"Full name", 158);
+    col(L"Date of birth", 116);
+    col(L"Email", 205);
+    col(L"Faculty", 166);
+    col(L"Average", 81);
+    for (const StudentResult& r : school.ListStudents(searchId, selectedFilter(), selectedOrder())) {
+        const Student* s = r.student;
+        row({W(s->GetID()), W(s->GetFullName()), W(s->GetDateOfBirth().to_string()), W(s->GetEmail()),
+             facultyText(s->GetFacultyID()), r.credits ? FormatScore(r.average) : L"N/A"},
+            s->GetID());
     }
-
-    configure({
-        L"Student ID (SVxxx)", L"Full name", L"Day", L"Month",
-        L"Year", L"Email", L"Faculty ID (KHxx)"
-    }, L"Add student");
-
-    info(L"Fill all fields to add a student. Select a row to update an existing student.");
+    personFields(false);
 }
 
 void showTeachers() {
     SetText(headline, L"Manage teachers");
-
-    col(0, L"Teacher ID", 115);
-    col(1, L"Full name", 205);
-    col(2, L"Date of birth", 130);
-    col(3, L"Email", 290);
-
-    for (const auto& kv : school.Teachers().GetAll()) {
-        const Teacher* t = kv.second;
-
-        row({
-            W(t->GetID()), W(t->GetFullName()),
-            W(t->GetDateOfBirth().to_string()), W(t->GetEmail())
-        }, t->GetID());
-    }
-
-    configure({
-        L"Teacher ID (GVxxx)", L"Full name", L"Day", L"Month", L"Year", L"Email"
-    }, L"Add teacher");
-
-    info(L"Fill all fields to add a teacher. Select a row to update an existing teacher.");
+    col(L"Teacher ID", 115);
+    col(L"Full name", 205);
+    col(L"Date of birth", 130);
+    col(L"Email", 290);
+    for (const Teacher* t : school.ListTeachers(searchId, selectedOrder()))
+        row({W(t->GetID()), W(t->GetFullName()), W(t->GetDateOfBirth().to_string()), W(t->GetEmail())},
+            t->GetID());
+    personFields(false);
 }
 
 void showSubjects() {
     SetText(headline, L"Manage subjects");
-
-    col(0, L"Subject ID", 150);
-    col(1, L"Subject name", 370);
-    col(2, L"Credits", 100);
-
-    for (const auto& kv : school.Subjects().GetAll()) {
-        const Subject* s = kv.second;
+    col(L"Subject ID", 150);
+    col(L"Subject name", 370);
+    col(L"Credits", 100);
+    for (const Subject* s : school.ListSubjects(searchId))
         row({W(s->GetID()), W(s->GetSubjectName()), to_wstring(s->GetCredits())}, s->GetID());
-    }
-
     configure({L"Subject ID (MHxxx)", L"Subject name", L"Credits"}, L"Add subject");
 }
 
 void showSections() {
-    SetText(headline, L"Manage course sections");
-
-    col(0, L"Section", 110);
-    col(1, L"Subject", 120);
-    col(2, L"Teacher", 250);
-    col(3, L"Capacity", 100);
-    col(4, L"Current", 90);
-
-    for (const auto& kv : school.Sections().GetAll()) {
-        const CourseSection* c = kv.second;
+    SetText(headline, L"Manage sections");
+    col(L"Section", 110);
+    col(L"Subject", 125);
+    col(L"Teacher", 250);
+    col(L"Capacity", 100);
+    col(L"Current", 90);
+    for (const CourseSection* c : school.ListSections(searchId)) {
         const Teacher* t = school.Teachers().FindByID(c->GetTeacherId());
-
-        row({
-            W(c->GetID()), W(c->GetSubjectId()),
-            t ? W(t->GetFullName()) : W(c->GetTeacherId()),
-            to_wstring(c->GetMaxStudents()), to_wstring(c->GetStudentNumber())
-        }, c->GetID());
+        row({W(c->GetID()), W(c->GetSubjectId()), W(t->GetID() + " - " + t->GetFullName()),
+             to_wstring(c->GetMaxStudents()), to_wstring(c->GetStudentNumber())},
+            c->GetID());
     }
-
-    configure({L"Section ID (LHPxxx)", L"Subject ID", L"Teacher ID", L"Capacity"}, L"Add empty section");
+    configure({L"Section ID (LHPxxx)", L"Subject ID", L"Teacher ID", L"Capacity"}, L"Add section");
 }
 
 void showEnrollments() {
     SetText(headline, L"Manage enrollments");
-
-    col(0, L"Enrollment", 120);
-    col(1, L"Student", 110);
-    col(2, L"Section", 110);
-    col(3, L"Date", 150);
-
-    for (const auto& kv : school.Enrollments().GetAll()) {
-        const Enrollment* e = kv.second;
-
-        row({
-            W(e->GetID()), W(e->GetStudentId()),
-            W(e->GetCourseSectionId()), W(e->GetEnrollmentDate().to_string())
-        }, e->GetID());
-    }
-
-    configure({
-        L"Enrollment ID (DKxxx)", L"Student ID", L"Section ID", L"Day", L"Month", L"Year"
-    }, L"Register student");
-
-    info(L"Admin can register students but cannot edit their grades.");
+    col(L"Enrollment", 120);
+    col(L"Student", 110);
+    col(L"Section", 110);
+    col(L"Date", 150);
+    for (const Enrollment* e : school.ListEnrollments(searchId, selectedFilter()))
+        row({W(e->GetID()), W(e->GetStudentId()), W(e->GetCourseSectionId()),
+             W(e->GetEnrollmentDate().to_string())},
+            e->GetID());
+    configure({L"Enrollment ID (DKxxx)", L"Student ID", L"Section ID", L"Day", L"Month", L"Year"},
+              L"Register student");
+    info(L"Select a registration to cancel it. Only the assigned teacher can edit grades.");
 }
 
-// Chi admin: top 5 sinh vien diem trung binh cao nhat cua moi khoa.
+void showFaculties() {
+    SetText(headline, L"Manage faculties");
+    col(L"Faculty ID", 125);
+    col(L"Faculty name", 360);
+    col(L"Students", 100);
+    unordered_map<string, int> counts;
+    for (const auto& entry : school.Students().GetAll()) ++counts[entry.second->GetFacultyID()];
+    for (const auto& entry : school.Faculties().GetAll()) {
+        const Faculty* f = entry.second;
+        row({W(entry.first), W(f->GetFacultyName()), to_wstring(counts[entry.first])}, entry.first);
+    }
+    configure({L"Faculty ID (KHxx)", L"Faculty name"}, L"Add faculty");
+}
+
 void showScholarships() {
-    const int TOP = 5;
-
     SetText(headline, L"Scholarship candidates");
-
-    col(0, L"Faculty", 190);
-    col(1, L"Rank", 55);
-    col(2, L"Student ID", 100);
-    col(3, L"Full name", 190);
-    col(4, L"Credits", 75);
-    col(5, L"Average", 85);
-
-    // Hien cac khoa theo thu tu ma khoa cho de doc.
-    vector<string> facultyIds;
-    for (const auto& kv : school.Faculties().GetAll()) {
-        facultyIds.push_back(kv.first);
-    }
-    sort(facultyIds.begin(), facultyIds.end());
-
-    for (const string& fid : facultyIds) {
-        vector<ScholarshipResult> top = school.GetScholarshipCandidates(fid, TOP);
-
-        if (top.empty()) {
-            row({facultyText(fid), L"-", L"", L"(no eligible students)", L"", L""});
-            continue;
-        }
-
-        for (size_t i = 0; i < top.size(); ++i) {
-            const Student* s = top[i].student;
-
-            row({
-                facultyText(fid), to_wstring(i + 1),
-                W(s->GetID()), W(s->GetFullName()),
-                to_wstring(top[i].credits), FormatScore(top[i].average)
-            }, s->GetID());
+    col(L"Faculty", 195);
+    col(L"Rank", 65);
+    col(L"Student ID", 105);
+    col(L"Full name", 185);
+    col(L"Credits", 80);
+    col(L"Average", 90);
+    string selected = selectedFilter();
+    for (const string& id : filterIds) {
+        if (id.empty() || (!selected.empty() && id != selected)) continue;
+        int rank = 0;
+        for (const StudentResult& r : school.GetScholarshipCandidates(id)) {
+            row({facultyText(id), to_wstring(++rank), W(r.student->GetID()), W(r.student->GetFullName()),
+                 to_wstring(r.credits), FormatScore(r.average)},
+                r.student->GetID());
         }
     }
-
-    info(
-        L"Top 5 students of each faculty by average total score, weighted by credits. "
-        L"Students need at least " + to_wstring(SchoolService::MIN_SCHOLARSHIP_CREDITS) +
-        L" credits to be considered. Only admins can see this page."
-    );
+    info(L"Top 5 per faculty by weighted average. Minimum credits: " +
+         to_wstring(SchoolService::MIN_SCHOLARSHIP_CREDITS) + L".");
 }
 
-// =====================================================
-// CHUYEN TRANG
-// =====================================================
+void showPassword() {
+    SetText(headline, L"Change password");
+    configure({L"Current password", L"New password", L"Confirm new password"}, L"Save password", 0);
+    info(L"Changing your own password for " + W(user().GetID()) + L".");
+}
 
-void resetInputs() {
-    SendMessageW(input[1], EM_SETPASSWORDCHAR, 0, 0);
-
-    for (int i = 0; i < FIELD_COUNT; ++i) {
-        int x = 225 + (i % 4) * 185;
-        int y = 420 + (i / 4) * 68;
-
-        MoveWindow(caption[i], x, y, 175, 20, TRUE);
-        MoveWindow(input[i], x, y + 20, 169, 28, TRUE);
-
-        Show(input[i], false);
-        Show(caption[i], false);
+// Ve lai bang tu du lieu moi. Chi xoa tieu chi khi chuyen trang hoac Refresh.
+void drawPage() {
+    drawing = true;
+    SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    editingId.clear();
+    ClearListView(list);
+    widths.clear();
+    rowIds.clear();
+    configure({}, L"");
+    info(L"Select a row to edit, or fill the form to add a new record.");
+    try {
+        switch (page) {
+            case Page::Profile:
+                showProfile();
+                break;
+            case Page::Classes:
+                showClasses();
+                break;
+            case Page::Grades:
+                showGrades();
+                break;
+            case Page::Students:
+                showStudents();
+                break;
+            case Page::Teachers:
+                showTeachers();
+                break;
+            case Page::Subjects:
+                showSubjects();
+                break;
+            case Page::Sections:
+                showSections();
+                break;
+            case Page::Enrollments:
+                showEnrollments();
+                break;
+            case Page::Faculties:
+                showFaculties();
+                break;
+            case Page::Scholarships:
+                showScholarships();
+                break;
+            case Page::Password:
+                showPassword();
+                break;
+            case Page::Login:
+                break;
+        }
+        wstring summary = L"Results: " + to_wstring(rowIds.size());
+        if (user().GetUserRole() == STUDENT && (page == Page::Classes || page == Page::Grades))
+            summary += L"      Total registered credits: " + to_wstring(school.MyCredits());
+        SetText(countLabel, summary);
+        if (rowIds.empty() && page != Page::Password)
+            info(searchId.empty() ? L"No records for this selection."
+                                  : L"No matching ID in this selection.");
+    } catch (...) {
+        drawing = false;
+        SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+        throw;
     }
-
-    SendMessageW(input[0], EM_SETREADONLY, FALSE, 0);
-    Show(btnApply, false);
+    drawing = false;
+    SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    Show(list, page != Page::Password);
+    Show(countLabel, page != Page::Password);
+    layout();
 }
 
 void enter(Page next) {
-    resetInputs();
-
     page = next;
-    editingPerson = false;
-    editingId.clear();
-
-    Show(btnBack, false);
-    clearList();
-
-    Show(list, true);
-    Show(btnRefresh, true);
-    Show(btnLogout, true);
-
-    SetText(headline, L"Student Management");
-    info(L"Select an item to continue.");
-
-    switch (next) {
-    case Page::Profile:      showProfile(); break;
-    case Page::Classes:      showClasses(); break;
-    case Page::Grades:       showGrades(); break;
-    case Page::Students:     showStudents(); break;
-    case Page::Teachers:     showTeachers(); break;
-    case Page::Subjects:     showSubjects(); break;
-    case Page::Sections:     showSections(); break;
-    case Page::Enrollments:  showEnrollments(); break;
-    case Page::Scholarships: showScholarships(); break;
-    }
-}
-
-// =====================================================
-// GIAO VIEN - MO LOP, CHON SINH VIEN
-// =====================================================
-
-void openSelectedClass() {
-    if (!school.CurrentUser() || user().GetUserRole() != TEACHER || page != Page::Classes) return;
-
-    string cid = picked();
-    if (cid.empty()) throw runtime_error("Please select a class first");
-
-    school.CheckTeachesSection(cid);
-    activeClass = cid;
-    enter(Page::Grades);
-}
-
-void loadSelectedStudentGrades() {
-    if (!school.CurrentUser() || user().GetUserRole() != TEACHER || page != Page::Grades) return;
-
-    string eid = picked();
-    if (eid.empty()) return;
-
-    // SchoolService kiem tra giao vien day lop nay va dang ky thuoc dung lop.
-    const Enrollment* e = school.GetEnrollmentForGrading(activeClass, eid);
-
-    const Student* student = school.Students().FindByID(e->GetStudentId());
-    if (!student) throw runtime_error("Student not found");
-
-    const Grade& g = e->GetScore();
-
-    SetText(input[0], FormatScore(g.GetAttendance()));
-    SetText(input[1], FormatScore(g.GetMidterm()));
-    SetText(input[2], FormatScore(g.GetFinal()));
-
-    info(L"Selected student: " + W(student->GetFullName()) + L". Edit the scores and click Save.");
-}
-
-// =====================================================
-// ADMIN - CHON SINH VIEN HOAC GIAO VIEN DE SUA
-// =====================================================
-
-void selectPerson() {
-    if (!school.CurrentUser() || user().GetUserRole() != ADMIN) return;
-    if (page != Page::Students && page != Page::Teachers) return;
-
-    string id = picked();
-    if (id.empty()) return;
-
-    string name, email;
-    wstring date, faculty;
-
-    if (page == Page::Students) {
-        const Student* s = school.Students().FindByID(id);
-        if (!s) throw runtime_error("Student not found");
-
-        name = s->GetFullName();
-        email = s->GetEmail();
-        date = W(s->GetDateOfBirth().to_string());
-        faculty = facultyText(s->GetFacultyID());
-    }
-    else {
-        const Teacher* t = school.Teachers().FindByID(id);
-        if (!t) throw runtime_error("Teacher not found");
-
-        name = t->GetFullName();
-        email = t->GetEmail();
-        date = W(t->GetDateOfBirth().to_string());
-    }
-
-    editingPerson = true;
-    editingId = id;
-
-    SetText(input[0], W(id));
-    for (int i = 1; i < 7; ++i) SetText(input[i], L"");
-
-    // An 3 o ngay, thang, nam khi cap nhat.
-    for (int i = 2; i <= 4; ++i) {
-        Show(input[i], false);
-        Show(caption[i], false);
-    }
-
-    // Khong cho sua ma (khoa chinh).
-    SendMessageW(input[0], EM_SETREADONLY, TRUE, 0);
-
-    SetText(btnApply, L"Update information");
-    Show(btnBack, true);
-
-    info(
-        L"Selected: " + W(name) + L" | DOB: " + date + L" | Email: " + W(email) +
-        (faculty.empty() ? L"" : L" | Faculty: " + faculty) +
-        L". Empty fields keep old values."
-    );
-}
-
-// =====================================================
-// NUT APPLY: DOC O NHAP ROI GOI SERVICE
-// =====================================================
-
-void apply() {
-    const Role r = user().GetUserRole();
-
-    if (r == TEACHER && page == Page::Classes) {
-        openSelectedClass();
-        return;
-    }
-
-    if (r == TEACHER && page == Page::Profile) {
-        school.UpdateMyTeacherProfile(val(0), val(1));
-    }
-    else if (r == TEACHER && page == Page::Grades) {
-        string eid = picked();
-        if (eid.empty()) throw runtime_error("Select a student first");
-
-        school.UpdateGrade(activeClass, eid, decimal(0), decimal(1), decimal(2));
-    }
-    else if (r == ADMIN && page == Page::Students) {
-        if (editingPerson) {
-            school.UpdateStudent(editingId, val(1), val(5), val(6));
-        }
-        else {
-            school.AddStudent(val(0), val(1), integer(2), integer(3), integer(4), val(5), val(6));
-        }
-    }
-    else if (r == ADMIN && page == Page::Teachers) {
-        if (editingPerson) {
-            school.UpdateTeacher(editingId, val(1), val(5));
-        }
-        else {
-            school.AddTeacher(val(0), val(1), integer(2), integer(3), integer(4), val(5));
-        }
-    }
-    else if (r == ADMIN && page == Page::Subjects) {
-        school.AddSubject(val(0), val(1), integer(2));
-    }
-    else if (r == ADMIN && page == Page::Sections) {
-        school.AddSection(val(0), val(1), val(2), integer(3));
-    }
-    else if (r == ADMIN && page == Page::Enrollments) {
-        school.RegisterEnrollment(val(0), val(1), val(2), integer(3), integer(4), integer(5));
-    }
-    else {
-        throw runtime_error("Operation not allowed");
-    }
-
-    enter(page);
-    info(L"Saved successfully.");
-}
-
-// =====================================================
-// DANG NHAP / DANG XUAT
-// =====================================================
-
-void login() {
-    school.Login(val(0), val(1));
-
-    Show(btnLogin, false);
-    navSetup();
-    Show(btnLogout, true);
-
-    chooseNav(0);
+    if (page != Page::Grades) activeClass.clear();
+    setupTools();
+    drawPage();
 }
 
 void logout() {
     school.Logout();
-
-    activeClass.clear();
-    editingPerson = false;
+    page = Page::Login;
     editingId.clear();
-
-    clearList();
-
-    Show(list, false);
-    Show(btnRefresh, false);
-    Show(btnBack, false);
-    Show(btnLogout, false);
-    Show(btnApply, false);
-
-    for (HWND n : nav) Show(n, false);
-
-    SetText(headline, L"STUDENT MANAGEMENT");
-    info(L"Log in using your username and password.");
-
-    configure({L"Username", L"Password"}, L"");
-
-    for (int i = 0; i < 2; ++i) {
-        MoveWindow(caption[i], 225, 130 + i * 68, 350, 22, TRUE);
-        MoveWindow(input[i], 225, 156 + i * 68, 330, 32, TRUE);
-    }
-
-    SendMessageW(input[1], EM_SETPASSWORDCHAR, (WPARAM)L'\x25cf', 0);
-    InvalidateRect(input[1], nullptr, TRUE);
-
+    activeClass.clear();
+    searchId.clear();
+    pages.clear();
+    rowIds.clear();
+    widths.clear();
+    filterIds.clear();
+    ClearListView(list);
+    for (HWND h : nav) Show(h, false);
+    for (HWND h : {btnLogout, btnRefresh, searchField, searchButton, filterBox, sortBox, list,
+                   countLabel, accountLabel})
+        Show(h, false);
+    SetText(searchField, L"");
+    SetText(headline, L"Student Management");
+    configure({L"Username", L"Password"}, L"", 1);
     Show(btnLogin, true);
+    info(L"Sign in with your student, teacher or admin account.");
+    layout();
+    SetFocus(input[0]);
 }
 
-// =====================================================
-// TAO CONTROL KHI MO CUA SO
-// =====================================================
+void login() {
+    if (page != Page::Login) return;
+    school.Login(val(0), val(1));
+    Show(btnLogin, false);
+    setupNav();
+    Show(btnRefresh, true);
+    Show(btnLogout, true);
+    Show(accountLabel, true);
+    enter(pages.front());
+    SetFocus(nav[0]);
+}
 
-HWND make(const wchar_t* cls, const wchar_t* text, int x, int y, int w, int h,
-          int id = 0, DWORD style = 0, DWORD extra = 0) {
-    return MakeControl(wnd, regular, cls, text, x, y, w, h, id, style, extra);
+void openClass() {
+    if (page != Page::Classes || user().GetUserRole() != TEACHER) return;
+    string id = picked();
+    if (id.empty()) throw runtime_error("Select a class first");
+    school.CheckTeachesSection(id);
+    activeClass = id;
+    enter(Page::Grades);
+}
+
+void fillPerson(const string& name, const Date& date, const string& email) {
+    personFields(true);
+    put(1, name);
+    putNumber(2, date.getDay());
+    putNumber(3, date.getMonth());
+    putNumber(4, date.getYear());
+    put(5, email);
+}
+
+void selectRow() {
+    string id = picked();
+    if (id.empty()) return;
+    if (page == Page::Grades && user().GetUserRole() == TEACHER) {
+        const Enrollment* e = school.GetEnrollmentForGrading(activeClass, id);
+        const Grade& g = e->GetScore();
+        SetText(input[0], FormatScore(g.GetAttendance()));
+        SetText(input[1], FormatScore(g.GetMidterm()));
+        SetText(input[2], FormatScore(g.GetFinal()));
+        info(L"Editing grades for " + W(e->GetStudentId()));
+        return;
+    }
+    if (user().GetUserRole() != ADMIN || (!canSearch() && page != Page::Faculties)) return;
+    editingId = id;
+    if (page == Page::Students) {
+        const Student* s = school.Students().FindByID(id);
+        fillPerson(s->GetFullName(), s->GetDateOfBirth(), s->GetEmail());
+        put(6, s->GetFacultyID());
+    } else if (page == Page::Teachers) {
+        const Teacher* t = school.Teachers().FindByID(id);
+        fillPerson(t->GetFullName(), t->GetDateOfBirth(), t->GetEmail());
+    } else if (page == Page::Subjects) {
+        const Subject* s = school.Subjects().FindByID(id);
+        put(1, s->GetSubjectName());
+        putNumber(2, s->GetCredits());
+    } else if (page == Page::Faculties) {
+        put(1, school.Faculties().FindByID(id)->GetFacultyName());
+    } else if (page == Page::Sections) {
+        const CourseSection* c = school.Sections().FindByID(id);
+        put(1, c->GetSubjectId());
+        put(2, c->GetTeacherId());
+        putNumber(3, c->GetMaxStudents());
+        SendMessageW(input[1], EM_SETREADONLY, c->GetStudentNumber() > 0, 0);
+    } else if (page == Page::Enrollments) {
+        configure({}, L"");
+    }
+    if (page != Page::Enrollments) {
+        put(0, id);
+        SendMessageW(input[0], EM_SETREADONLY, TRUE, 0);
+        SetText(btnApply, L"Save changes");
+    }
+    SetText(btnDelete, page == Page::Enrollments ? L"Cancel enrollment" : L"Delete");
+    Show(btnDelete, page != Page::Faculties);
+    Show(btnBack, true);
+    info(L"Selected: " + W(id) + L". Use Back to return to the add form.");
+    layout();
+}
+
+void deleteSelected() {
+    if (user().GetUserRole() != ADMIN || editingId.empty() || picked() != editingId)
+        throw runtime_error("Select a row first");
+    wstring message = L"Delete " + W(editingId) + L"?";
+    if (page == Page::Students || page == Page::Teachers)
+        message += L"\nThe linked account will also be deleted.";
+    if (page == Page::Enrollments) message = L"Cancel " + W(editingId) + L" and remove its grades?";
+    int answer = MessageBoxW(wnd, message.c_str(), L"Confirm deletion",
+                             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+    if (answer != IDYES) return;
+    switch (page) {
+        case Page::Students:
+            school.DeleteStudent(editingId);
+            break;
+        case Page::Teachers:
+            school.DeleteTeacher(editingId);
+            break;
+        case Page::Subjects:
+            school.DeleteSubject(editingId);
+            break;
+        case Page::Sections:
+            school.DeleteSection(editingId);
+            break;
+        case Page::Enrollments:
+            school.CancelEnrollment(editingId);
+            break;
+        default:
+            throw runtime_error("Operation not allowed");
+    }
+    enter(page);
+    info(L"Deleted successfully.");
+}
+
+void saveAdmin() {
+    bool edit = !editingId.empty();
+    if (edit && picked() != editingId) throw runtime_error("Select a row first");
+    string id = edit ? editingId : val(0);
+    switch (page) {
+        case Page::Students:
+            if (edit)
+                school.UpdateStudent(id, val(1), number(2), number(3), number(4), val(5), val(6));
+            else
+                school.AddStudent(id, val(1), number(2), number(3), number(4), val(5), val(6), val(7),
+                                  val(8));
+            break;
+        case Page::Teachers:
+            if (edit)
+                school.UpdateTeacher(id, val(1), number(2), number(3), number(4), val(5));
+            else
+                school.AddTeacher(id, val(1), number(2), number(3), number(4), val(5), val(6), val(7));
+            break;
+        case Page::Subjects:
+            if (edit)
+                school.UpdateSubject(id, val(1), number(2));
+            else
+                school.AddSubject(id, val(1), number(2));
+            break;
+        case Page::Sections:
+            if (edit)
+                school.UpdateSection(id, val(1), val(2), number(3));
+            else
+                school.AddSection(id, val(1), val(2), number(3));
+            break;
+        case Page::Faculties:
+            if (edit)
+                school.UpdateFaculty(id, val(1));
+            else
+                school.AddFaculty(id, val(1));
+            break;
+        case Page::Enrollments:
+            if (edit) throw runtime_error("Use Back before registering a new student");
+            school.RegisterEnrollment(id, val(1), val(2), number(3), number(4), number(5));
+            break;
+        default:
+            throw runtime_error("Operation not allowed");
+    }
+}
+
+void saveForm() {
+    if (page == Page::Password) {
+        school.ChangePassword(val(0), val(1), val(2));
+    } else if (user().GetUserRole() == ADMIN) {
+        saveAdmin();
+    } else if (page == Page::Classes) {
+        openClass();
+        return;
+    } else if (page == Page::Profile) {
+        school.UpdateMyTeacherProfile(val(0), val(1));
+    } else if (page == Page::Grades && user().GetUserRole() == TEACHER) {
+        string id = picked();
+        if (id.empty()) throw runtime_error("Select a student first");
+        school.UpdateGrade(activeClass, id, ParseScore(val(0)), ParseScore(val(1)), ParseScore(val(2)));
+    } else
+        throw runtime_error("Operation not allowed");
+    enter(page);
+    info(page == Page::Password ? L"Password changed successfully." : L"Saved successfully.");
+}
+
+// TAO CONTROL VA XU LY SU KIEN
+HWND make(const wchar_t* cls, const wchar_t* text, int id, DWORD style = 0) {
+    return MakeControl(wnd, regular, cls, text, 0, 0, 1, 1, id, style);
+}
+
+HWND button(const wchar_t* name, int id) {
+    return make(L"BUTTON", name, id, WS_TABSTOP | BS_PUSHBUTTON);
 }
 
 void createControls() {
-    regular = CreateFontW(-17, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
-                          0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    strong = CreateFontW(-28, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET,
-                         0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    background = CreateSolidBrush(RGB(245, 247, 252));
-
-    headline = make(L"STATIC", L"STUDENT MANAGEMENT", 25, 22, 820, 44);
+    regular = CreateFontW(-px(16), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY,
+                          0, L"Segoe UI");
+    strong = CreateFontW(-px(25), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                         L"Segoe UI");
+    background = CreateSolidBrush(RGB(245, 248, 252));
+    sidebar = CreateSolidBrush(RGB(218, 229, 242));
+    headline = make(L"STATIC", L"", 0);
     SendMessageW(headline, WM_SETFONT, (WPARAM)strong, TRUE);
-
-    // Dong trang thai nam duoi nut Save.
-    note = make(L"STATIC", L"", 225, 650, 735, 56);
-
-    for (int i = 0; i < NAV_COUNT; ++i) {
-        nav[i] = make(L"BUTTON", L"", 20, 105 + i * 53, 175, 43, NAV0 + i, BS_PUSHBUTTON);
-    }
-
-    btnLogout = make(L"BUTTON", L"Logout", 840, 22, 110, 38, LOGOUT, BS_PUSHBUTTON);
-
-    list = make(WC_LISTVIEWW, L"", 225, 105, 740, 300, LIST,
-                LVS_REPORT | LVS_SINGLESEL | WS_BORDER, WS_EX_CLIENTEDGE);
-
+    note = make(L"STATIC", L"", 0);
+    accountLabel = make(L"STATIC", L"", 0, SS_RIGHT);
+    countLabel = make(L"STATIC", L"", 0);
+    passwordHint = make(L"STATIC", W(SchoolService::PasswordRules()).c_str(), 0, SS_NOPREFIX);
+    for (int i = 0; i < NAV_COUNT; ++i) nav[i] = button(L"", NAV + i);
+    btnLogout = button(L"Logout", LOGOUT_BUTTON);
+    searchField = make(L"EDIT", L"", FIELD + FIELD_COUNT, WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL);
+    searchButton = button(L"Search ID", SEARCH);
+    DWORD combo = WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST;
+    filterBox = make(L"COMBOBOX", L"", FILTER_BOX, combo);
+    sortBox = make(L"COMBOBOX", L"", SORT_BOX, combo);
+    list = make(WC_LISTVIEWW, L"", TABLE,
+                WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER);
     ListView_SetExtendedListViewStyle(list,
-        LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
-
+                                      LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
     for (int i = 0; i < FIELD_COUNT; ++i) {
-        int x = 225 + (i % 4) * 185;
-        int y = 420 + (i / 4) * 68;
-
-        caption[i] = make(L"STATIC", L"", x, y, 175, 20);
-        input[i] = make(L"EDIT", L"", x, y + 20, 169, 28, FIELD + i,
-                        WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, WS_EX_CLIENTEDGE);
+        caption[i] = make(L"STATIC", L"", 0);
+        input[i] = make(L"EDIT", L"", FIELD + i, WS_TABSTOP | ES_AUTOHSCROLL | WS_BORDER);
     }
-
-    btnApply = make(L"BUTTON", L"Save", 225, 580, 270, 40, APPLY, BS_PUSHBUTTON);
-
-    // Menu co toi da 7 nut (den y = 466), nen Refresh/Back dat ben duoi.
-    btnRefresh = make(L"BUTTON", L"Refresh", 20, 490, 175, 40, REFRESH, BS_PUSHBUTTON);
-    btnBack = make(L"BUTTON", L"Back to list", 20, 545, 175, 40, BACK, BS_PUSHBUTTON);
-
-    btnLogin = make(L"BUTTON", L"Login", 225, 280, 160, 40, LOGIN, BS_DEFPUSHBUTTON);
+    btnApply = button(L"Save", APPLY);
+    btnBack = button(L"Back", BACK);
+    btnDelete = button(L"Delete", REMOVE_ROW);
+    btnRefresh = button(L"Refresh", REFRESH);
+    btnLogin = button(L"Login", LOGIN_BUTTON);
 }
 
-// =====================================================
-// XU LY SU KIEN
-// =====================================================
-
-void onCommand(int id) {
-    const bool loggedIn = school.CurrentUser() != nullptr;
-
-    if (id == LOGIN) {
+void command(int id, int event) {
+    if (id == LOGIN_BUTTON) {
         login();
+        return;
     }
-    else if (id == LOGOUT) {
+    if (!school.CurrentUser()) return;
+    if (id >= NAV && id < NAV + static_cast<int>(pages.size())) {
+        enter(pages[id - NAV]);
+    } else if (id == LOGOUT_BUTTON)
         logout();
-    }
-    else if (id >= NAV0 && id < NAV0 + NAV_COUNT && loggedIn) {
-        chooseNav(id - NAV0);
-    }
-    else if (id == APPLY && loggedIn) {
-        apply();
-    }
-    else if (id == REFRESH && loggedIn) {
+    else if (id == REFRESH)
         enter(page);
-    }
-    else if (id == BACK && loggedIn) {
-        if (user().GetUserRole() == TEACHER && page == Page::Grades) {
-            activeClass.clear();
+    else if (id == SEARCH && canSearch()) {
+        searchId = U(ReadText(searchField));
+        drawPage();
+    } else if ((id == FILTER_BOX || id == SORT_BOX) && event == CBN_SELCHANGE)
+        drawPage();
+    else if (id == REMOVE_ROW)
+        deleteSelected();
+    else if (id == APPLY)
+        saveForm();
+    else if (id == BACK) {
+        if (page == Page::Grades && user().GetUserRole() == TEACHER)
             enter(Page::Classes);
-        }
-        else if (page == Page::Students || page == Page::Teachers) {
-            enter(page);
-        }
-        else {
-            chooseNav(0);
-        }
+        else
+            drawPage();
     }
 }
 
-// Chi xu ly khi mot dong vua duoc chon (khong phai bo chon).
-bool rowJustSelected(LPARAM lp) {
-    const NMLISTVIEW* evt = (const NMLISTVIEW*)lp;
-    return (evt->uChanged & LVIF_STATE) &&
-           (evt->uNewState & LVIS_SELECTED) &&
-           !(evt->uOldState & LVIS_SELECTED);
-}
-
-void onListNotify(const NMHDR* hdr, LPARAM lp) {
-    const Role r = user().GetUserRole();
-
-    if (hdr->code == NM_DBLCLK && page == Page::Classes && r == TEACHER) {
-        openSelectedClass();
-    }
-    else if (hdr->code == LVN_ITEMCHANGED && page == Page::Grades && r == TEACHER) {
-        if (rowJustSelected(lp)) loadSelectedStudentGrades();
-    }
-    else if (hdr->code == LVN_ITEMCHANGED && r == ADMIN &&
-             (page == Page::Students || page == Page::Teachers)) {
-        if (rowJustSelected(lp)) selectPerson();
+void notify(const NMHDR* hdr) {
+    if (!hdr || hdr->idFrom != TABLE || drawing || !school.CurrentUser()) return;
+    if (hdr->code == NM_DBLCLK) openClass();
+    if (hdr->code == LVN_ITEMCHANGED) {
+        const auto* change = reinterpret_cast<const NMLISTVIEW*>(hdr);
+        if ((change->uChanged & LVIF_STATE) && (change->uNewState & LVIS_SELECTED) &&
+            !(change->uOldState & LVIS_SELECTED))
+            selectRow();
     }
 }
 
 LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-
-    case WM_CREATE:
-        wnd = h;
-        createControls();
-        logout();
-
-        try {
-            school.Load("data");
-        }
-        catch (const exception& e) {
-            error(string("Cannot load data: ") + e.what());
-        }
-        return 0;
-
-    case WM_COMMAND:
-        try {
-            onCommand(LOWORD(wp));
-        }
-        catch (const exception& e) {
-            error(e.what());
-        }
-        return 0;
-
-    case WM_NOTIFY: {
-        const NMHDR* hdr = (const NMHDR*)lp;
-
-        if (hdr && hdr->idFrom == LIST && school.CurrentUser()) {
-            try {
-                onListNotify(hdr, lp);
+    try {
+        switch (msg) {
+            case WM_CREATE:
+                wnd = h;
+                createControls();
+                logout();
+                school.Load("data");
+                return 0;
+            case WM_GETMINMAXINFO: {
+                auto* sizes = reinterpret_cast<MINMAXINFO*>(lp);
+                sizes->ptMinTrackSize.x = px(1010);
+                sizes->ptMinTrackSize.y = px(620);
+                return 0;
             }
-            catch (const exception& e) {
-                error(e.what());
+            case WM_SIZE:
+                if (wp != SIZE_MINIMIZED) layout();
+                return 0;
+            case WM_COMMAND:
+                command(LOWORD(wp), HIWORD(wp));
+                return 0;
+            case WM_NOTIFY:
+                notify(reinterpret_cast<const NMHDR*>(lp));
+                return 0;
+            case WM_ERASEBKGND: {
+                RECT rc;
+                GetClientRect(h, &rc);
+                FillRect((HDC)wp, &rc, background);
+                if (page != Page::Login) {
+                    rc.right = px(192);
+                    FillRect((HDC)wp, &rc, sidebar);
+                }
+                return 1;
             }
+            case WM_CTLCOLORSTATIC:
+                SetBkMode((HDC)wp, TRANSPARENT);
+                SetTextColor((HDC)wp, RGB(25, 55, 85));
+                return (LRESULT)background;
+            case WM_DESTROY:
+                DeleteObject(regular);
+                DeleteObject(strong);
+                DeleteObject(background);
+                DeleteObject(sidebar);
+                PostQuitMessage(0);
+                return 0;
         }
+    } catch (const exception& ex) {
+        error(ex.what());
+        if (msg == WM_CREATE) return -1;
         return 0;
     }
-
-    case WM_ERASEBKGND: {
-        RECT rc;
-        GetClientRect(h, &rc);
-        FillRect((HDC)wp, &rc, background);
-        return 1;
-    }
-
-    case WM_CTLCOLORSTATIC:
-        SetBkMode((HDC)wp, TRANSPARENT);
-        SetTextColor((HDC)wp, RGB(29, 50, 83));
-        return (LRESULT)background;
-
-    case WM_DESTROY:
-        DeleteObject(regular);
-        DeleteObject(strong);
-        DeleteObject(background);
-        PostQuitMessage(0);
-        return 0;
-    }
-
     return DefWindowProcW(h, msg, wp, lp);
 }
-
 } // namespace
 
-// =====================================================
-// DIEM VAO CUA GIAO DIEN
-// =====================================================
-
 int RunApplication(HINSTANCE instance, int showCommand) {
+    // Lay DPI truoc khi tao cua so. Gioi han ti le neu man hinh qua nho.
+    SetProcessDPIAware();
+    RECT screen{};
+    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, &screen, 0)) {
+        screen.right = GetSystemMetrics(SM_CXSCREEN);
+        screen.bottom = GetSystemMetrics(SM_CYSCREEN);
+    }
+    HDC dc = GetDC(nullptr);
+    if (dc) {
+        uiDpi = GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(nullptr, dc);
+    }
+    int maxX = (screen.right - screen.left) * 96 / 1010;
+    int maxY = (screen.bottom - screen.top) * 96 / 620;
+    uiDpi = std::max(96, std::min(uiDpi, std::min(maxX, maxY)));
+
     INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&cc);
-
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.hInstance = instance;
     wc.lpfnWndProc = windowProc;
     wc.lpszClassName = L"SMS2026Desktop";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
-
     if (!RegisterClassExW(&wc)) return 1;
-
-    HWND h = CreateWindowExW(
-        0, wc.lpszClassName, L"Student Management System",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1000, 790,
-        nullptr, nullptr, instance, nullptr
-    );
-
-    if (!h) return 1;
-
-    ShowWindow(h, showCommand);
-    UpdateWindow(h);
-
+    int w = std::min(px(1220), int(screen.right - screen.left));
+    int h = std::min(px(800), int(screen.bottom - screen.top));
+    HWND hWnd =
+        CreateWindowExW(0, wc.lpszClassName, L"Student Management System",
+                        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, (screen.left + screen.right - w) / 2,
+                        (screen.top + screen.bottom - h) / 2, w, h, nullptr, nullptr, instance, nullptr);
+    if (!hWnd) return 1;
+    ShowWindow(hWnd, showCommand);
+    UpdateWindow(hWnd);
+    SetFocus(input[0]);
     MSG m{};
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN) {
+            if (page == Page::Login) {
+                SendMessageW(hWnd, WM_COMMAND, LOGIN_BUTTON, 0);
+                continue;
+            }
+            if (m.hwnd == searchField) {
+                SendMessageW(hWnd, WM_COMMAND, SEARCH, 0);
+                continue;
+            }
+        }
+        if (m.message == WM_KEYDOWN && m.wParam == VK_TAB) {
+            SetFocus(GetNextDlgTabItem(hWnd, GetFocus(), GetKeyState(VK_SHIFT) < 0));
+            continue;
+        }
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
-
-    return (int)m.wParam;
+    return static_cast<int>(m.wParam);
 }

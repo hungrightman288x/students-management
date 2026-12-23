@@ -30,6 +30,7 @@ string U(const wstring& s) {
 
     int n = WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, nullptr, 0, nullptr, nullptr);
 
+    if (n <= 0) throw invalid_argument("Invalid Unicode text");
     string v(n, '\0');
     WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, &v[0], n, nullptr, nullptr);
     v.pop_back();
@@ -57,20 +58,12 @@ void Show(HWND h, bool visible) {
     ShowWindow(h, visible ? SW_SHOW : SW_HIDE);
 }
 
-HWND MakeControl(HWND parent, HFONT font,
-                 const wchar_t* cls, const wchar_t* text,
-                 int x, int y, int w, int h,
-                 int id, DWORD style, DWORD extra) {
-    HWND control = CreateWindowExW(
-        extra, cls, text,
-        WS_CHILD | WS_VISIBLE | style,
-        x, y, w, h,
-        parent,
-        (HMENU)(INT_PTR)id,
-        GetModuleHandleW(nullptr),
-        nullptr
-    );
+HWND MakeControl(HWND parent, HFONT font, const wchar_t* cls, const wchar_t* text, int x, int y, int w,
+                 int h, int id, DWORD style, DWORD extra) {
+    HWND control = CreateWindowExW(extra, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, parent,
+                                   (HMENU)(INT_PTR)id, GetModuleHandleW(nullptr), nullptr);
 
+    if (!control) throw runtime_error("Cannot create window control");
     SendMessageW(control, WM_SETFONT, (WPARAM)font, TRUE);
     return control;
 }
@@ -109,7 +102,8 @@ void AddRow(HWND list, const vector<wstring>& cells) {
 
 void ClearListView(HWND list) {
     ListView_DeleteAllItems(list);
-    while (ListView_DeleteColumn(list, 0)) {}
+    while (ListView_DeleteColumn(list, 0)) {
+    }
 }
 
 int SelectedRow(HWND list) {
@@ -128,7 +122,12 @@ wstring FormatScore(float value) {
 
 int ParseInt(const string& text) {
     size_t n = 0;
-    int x = stoi(text, &n);
+    int x;
+    try {
+        x = stoi(text, &n);
+    } catch (const exception&) {
+        throw invalid_argument("Enter a valid integer");
+    }
 
     if (n != text.size()) {
         throw invalid_argument("Invalid integer");
@@ -138,7 +137,12 @@ int ParseInt(const string& text) {
 
 float ParseScore(const string& text) {
     size_t n = 0;
-    float x = stof(text, &n);
+    float x;
+    try {
+        x = stof(text, &n);
+    } catch (const exception&) {
+        throw invalid_argument("Enter a score between 0 and 10");
+    }
 
     if (n != text.size() || !isfinite(x) || x < 0 || x > 10) {
         throw invalid_argument("Grade must be between 0 and 10");

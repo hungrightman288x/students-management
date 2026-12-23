@@ -1,15 +1,15 @@
 #include "managers/StudentManager.h"
-#include <iostream>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <stdexcept>
 using namespace std;
-StudentManager::StudentManager(const string& FileName, const FacultyManager& faculties) : FileName(FileName){
+StudentManager::StudentManager(const string& FileName, const FacultyManager& faculties)
+    : FileName(FileName) {
     LoadFromFile(faculties);
 }
-StudentManager::~StudentManager(){}
-void StudentManager::LoadFromFile(const FacultyManager& faculties){
+
+void StudentManager::LoadFromFile(const FacultyManager& faculties) {
     ifstream file(FileName);
 
     if (!file.is_open()) {
@@ -32,17 +32,11 @@ void StudentManager::LoadFromFile(const FacultyManager& faculties){
         string DayText, MonthText, YearText, Email, FacultyID;
         stringstream row(line);
 
-        if (!getline(row, StudentID, '|') ||
-            !getline(row, StudentName, '|') ||
-            !getline(row, DayText, '|') ||
-            !getline(row, MonthText, '|') ||
-            !getline(row, YearText, '|') ||
-            !getline(row, Email, '|') ||
-            !getline(row, FacultyID) ||
+        if (!getline(row, StudentID, '|') || !getline(row, StudentName, '|') ||
+            !getline(row, DayText, '|') || !getline(row, MonthText, '|') ||
+            !getline(row, YearText, '|') || !getline(row, Email, '|') || !getline(row, FacultyID) ||
             FacultyID.find('|') != string::npos) {
-            throw invalid_argument(
-                "Dong tai khoan khong dung dinh dang"
-            );
+            throw invalid_argument("Dong sinh vien khong dung dinh dang");
         }
 
         size_t DayEnd = 0, MonthEnd = 0, YearEnd = 0;
@@ -51,9 +45,7 @@ void StudentManager::LoadFromFile(const FacultyManager& faculties){
         int Year = stoi(YearText, &YearEnd);
 
         // stoi phai doc het chuoi, khong chap nhan "20abc" thanh 20.
-        if (DayEnd != DayText.size() ||
-            MonthEnd != MonthText.size() ||
-            YearEnd != YearText.size()) {
+        if (DayEnd != DayText.size() || MonthEnd != MonthText.size() || YearEnd != YearText.size()) {
             throw invalid_argument("Ngay, thang, nam khong duoc co ky tu thua");
         }
 
@@ -65,18 +57,17 @@ void StudentManager::LoadFromFile(const FacultyManager& faculties){
 
         if (!Add(student)) {
             delete student;
-            throw invalid_argument("Trung username: " + StudentID);
+            throw invalid_argument("Trung ma sinh vien: " + StudentID);
         }
     }
 
     if (file.bad()) {
-        throw runtime_error("Loi khi doc file tai khoan");
+        throw runtime_error("Loi khi doc file sinh vien");
     }
 }
 
-
-void StudentManager::SaveToFile() const {
-    ofstream file(this->FileName);
+void StudentManager::SaveToFile(FileBatch& batch) const {
+    ofstream file(batch.Stage(FileName));
 
     if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);
@@ -85,16 +76,13 @@ void StudentManager::SaveToFile() const {
     for (const auto& pair : this->List) {
         const Student* student = pair.second;
 
-        file << student->GetID() << "|"
-             << student->GetFullName() << "|"
-             << student->GetDateOfBirth().getDay() << "|"
-             << student->GetDateOfBirth().getMonth() << "|"
-             << student->GetDateOfBirth().getYear() << "|"
-             << student->GetEmail() << "|"
+        file << student->GetID() << "|" << student->GetFullName() << "|"
+             << student->GetDateOfBirth().getDay() << "|" << student->GetDateOfBirth().getMonth() << "|"
+             << student->GetDateOfBirth().getYear() << "|" << student->GetEmail() << "|"
              << student->GetFacultyID() << "\n";
     }
 
-    file.flush();
+    file.close();
 
     if (!file) {
         throw runtime_error("Loi khi ghi file sinh vien");

@@ -9,8 +9,7 @@
 #include "models/Faculty.h"
 
 // Destructor
-template <typename T>
-Manager<T>::~Manager() {
+template <typename T> Manager<T>::~Manager() {
     for (auto& pair : this->List) {
         delete pair.second;
     }
@@ -19,8 +18,7 @@ Manager<T>::~Manager() {
 }
 
 // Add
-template <typename T>
-bool Manager<T>::Add(T* item) {
+template <typename T> bool Manager<T>::Add(T* item) {
     if (item == nullptr) {
         return false;
     }
@@ -36,8 +34,7 @@ bool Manager<T>::Add(T* item) {
 }
 
 // Remove
-template <typename T>
-bool Manager<T>::Remove(T* item) {
+template <typename T> bool Manager<T>::Remove(T* item) {
     if (item == nullptr) {
         return false;
     }
@@ -55,8 +52,7 @@ bool Manager<T>::Remove(T* item) {
 }
 
 // Update
-template <typename T>
-bool Manager<T>::Update(const T& item) {
+template <typename T> bool Manager<T>::Update(const T& item) {
     T* oldItem = this->FindByID(item.GetID());
 
     if (oldItem == nullptr) {
@@ -68,8 +64,7 @@ bool Manager<T>::Update(const T& item) {
 }
 
 // FindByID
-template <typename T>
-T* Manager<T>::FindByID(const string& id) const {
+template <typename T> T* Manager<T>::FindByID(const string& id) const {
     auto it = this->List.find(id);
 
     if (it == this->List.end()) {
@@ -79,31 +74,13 @@ T* Manager<T>::FindByID(const string& id) const {
     return it->second;
 }
 
-// PrintByID
-template <typename T>
-void Manager<T>::PrintByID(const string& id) const {
-    T* item = this->FindByID(id);
-
-    if (item == nullptr) {
-        cout << "ID not found!" << endl;
-        return;
-    }
-
-    item->DisplayInfo();
-}
-
-// PrintAll
-template <typename T>
-void Manager<T>::PrintAll() const {
-    if (this->List.empty()) {
-        cout << "List is empty!" << endl;
-        return;
-    }
-
-    for (const auto& pair : this->List) {
-        pair.second->DisplayInfo();
-        cout << "--------------------" << endl;
-    }
+// Tach khoi map, giu doi tuong de co the them lai neu ghi file loi.
+template <typename T> T* Manager<T>::Detach(const string& id) {
+    auto it = List.find(id);
+    if (it == List.end()) return nullptr;
+    T* item = it->second;
+    List.erase(it);
+    return item;
 }
 
 // Explicit template instantiation

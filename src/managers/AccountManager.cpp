@@ -1,13 +1,12 @@
 #include "managers/AccountManager.h"
-#include <iostream>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 using namespace std;
-AccountManager::AccountManager(const string& FileName) : FileName(FileName){
+AccountManager::AccountManager(const string& FileName) : FileName(FileName) {
     LoadFromFile();
 }
-AccountManager::~AccountManager(){}
+
 void AccountManager::LoadFromFile() {
     ifstream file(FileName);
 
@@ -30,13 +29,9 @@ void AccountManager::LoadFromFile() {
         string user, password, roleText;
         stringstream row(line);
 
-        if (!getline(row, user, '|') ||
-            !getline(row, password, '|') ||
-            !getline(row, roleText) ||
+        if (!getline(row, user, '|') || !getline(row, password, '|') || !getline(row, roleText) ||
             roleText.find('|') != string::npos) {
-            throw invalid_argument(
-                "Dong tai khoan khong dung dinh dang"
-            );
+            throw invalid_argument("Dong tai khoan khong dung dinh dang");
         }
 
         Role role;
@@ -66,11 +61,23 @@ void AccountManager::LoadFromFile() {
 
 Account* AccountManager::Login(const string& username, const string& password) const {
     Account* found = this->FindByID(username);
-    if(found == nullptr){
+    if (found == nullptr) {
         return nullptr;
     }
-    if(!found->CheckPassword(password)){
+    if (!found->CheckPassword(password)) {
         return nullptr;
     }
     return found;
+}
+void AccountManager::SaveToFile(FileBatch& batch) const {
+    ofstream file(batch.Stage(FileName));
+    for (const auto& entry : List) {
+        const Account& a = *entry.second;
+        string role = "STUDENT";
+        if (a.UserRole == TEACHER) role = "TEACHER";
+        if (a.UserRole == ADMIN) role = "ADMIN";
+        file << a.UserName << "|" << a.Password << "|" << role << "\n";
+    }
+    file.close();
+    if (!file) throw runtime_error("Cannot save accounts");
 }

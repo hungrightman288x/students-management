@@ -1,10 +1,9 @@
-
 #include "models/Grade.h"
 #include <stdexcept>
+#include <cmath>
 using namespace std;
 
-Grade::Grade(float att, float mid, float final)
-    : Attendance(0), Midterm(0), Final(0), Total(0) {
+Grade::Grade(float att, float mid, float final) : Attendance(0), Midterm(0), Final(0), Total(0) {
 
     this->SetAttendance(att);
     this->SetMidterm(mid);
@@ -28,7 +27,7 @@ float Grade::GetTotal() const {
 }
 
 void Grade::SetAttendance(float att) {
-    if (att < 0 || att > 10) {
+    if (!isfinite(att) || att < 0 || att > 10) {
         throw invalid_argument("Diem chuyen can khong hop le");
     }
     this->Attendance = att;
@@ -36,7 +35,7 @@ void Grade::SetAttendance(float att) {
 }
 
 void Grade::SetMidterm(float mid) {
-    if (mid < 0 || mid > 10) {
+    if (!isfinite(mid) || mid < 0 || mid > 10) {
         throw invalid_argument("Diem giua ky khong hop le");
     }
     this->Midterm = mid;
@@ -44,7 +43,7 @@ void Grade::SetMidterm(float mid) {
 }
 
 void Grade::SetFinal(float final) {
-    if (final < 0 || final > 10) {
+    if (!isfinite(final) || final < 0 || final > 10) {
         throw invalid_argument("Diem cuoi ky khong hop le");
     }
     this->Final = final;
@@ -52,7 +51,5 @@ void Grade::SetFinal(float final) {
 }
 
 void Grade::CalculateTotal() {
-    this->Total = this->Attendance * 0.1f
-                + this->Midterm * 0.3f
-                + this->Final * 0.6f;
+    this->Total = this->Attendance * 0.1f + this->Midterm * 0.3f + this->Final * 0.6f;
 }

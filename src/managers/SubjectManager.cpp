@@ -3,11 +3,11 @@
 #include <sstream>
 #include <stdexcept>
 using namespace std;
-SubjectManager::SubjectManager(const string& FileName) : FileName(FileName){
+SubjectManager::SubjectManager(const string& FileName) : FileName(FileName) {
     this->LoadFromFile();
 }
-SubjectManager::~SubjectManager(){}
-void SubjectManager::LoadFromFile(){
+
+void SubjectManager::LoadFromFile() {
     ifstream file(FileName);
 
     if (!file.is_open()) {
@@ -29,13 +29,9 @@ void SubjectManager::LoadFromFile(){
         string SubjectID, SubjectName, CreditsText;
         stringstream row(line);
 
-        if (!getline(row, SubjectID, '|') ||
-            !getline(row, SubjectName, '|') ||
-            !getline(row, CreditsText) ||
-            CreditsText.find('|') != string::npos) {
-            throw invalid_argument(
-                "Dong mon hoc khong dung dinh dang"
-            );
+        if (!getline(row, SubjectID, '|') || !getline(row, SubjectName, '|') ||
+            !getline(row, CreditsText) || CreditsText.find('|') != string::npos) {
+            throw invalid_argument("Dong mon hoc khong dung dinh dang");
         }
 
         size_t CreditsEnd = 0;
@@ -59,9 +55,8 @@ void SubjectManager::LoadFromFile(){
     }
 }
 
-
-void SubjectManager::SaveToFile() const {
-    ofstream file(this->FileName);
+void SubjectManager::SaveToFile(FileBatch& batch) const {
+    ofstream file(batch.Stage(FileName));
 
     if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);
@@ -70,12 +65,11 @@ void SubjectManager::SaveToFile() const {
     for (const auto& pair : this->List) {
         const Subject* subject = pair.second;
 
-        file << subject->GetID() << "|"
-             << subject->GetSubjectName() << "|"
-             << subject->GetCredits() << "\n";
+        file << subject->GetID() << "|" << subject->GetSubjectName() << "|" << subject->GetCredits()
+             << "\n";
     }
 
-    file.flush();
+    file.close();
 
     if (!file) {
         throw runtime_error("Loi khi ghi file mon hoc");

@@ -1,8 +1,3 @@
-
 #pragma once
 
-enum Role {
-    STUDENT,
-    TEACHER,
-    ADMIN
-};
+enum Role { STUDENT, TEACHER, ADMIN };

@@ -1,23 +1,21 @@
-
 #pragma once
 #include <string>
 #include "models/Role.h"
 using namespace std;
 
 class Account {
-    private:
-        string UserName;
-        string Password;
-        Role UserRole;
+    friend class AccountManager; // Chi manager can ghi mat khau xuong file.
+private:
+    string UserName;
+    string Password;
+    Role UserRole;
 
-    public:
-        Account(string = "", string = "", Role = STUDENT);
+public:
+    Account(string = "", string = "", Role = STUDENT);
 
-        string GetID() const;
-        Role GetUserRole() const;
+    string GetID() const;
+    Role GetUserRole() const;
 
-        bool CheckPassword(const string& pass) const;
-        void ChangePassword(const string& pass);
-
-        void DisplayInfo() const;
+    bool CheckPassword(const string& pass) const;
+    void ChangePassword(const string& pass);
 };

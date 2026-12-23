@@ -5,6 +5,12 @@ project(StudentManagement LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+if(MSVC)
+    add_compile_options(/W4 /utf-8)
+else()
+    add_compile_options(-Wall -Wextra)
+endif()
+enable_testing()
 
 # Model va manager dung chung cho ca chuong trinh chinh lan test.
 add_library(student_core STATIC
@@ -17,6 +23,7 @@ add_library(student_core STATIC
     src/models/Student.cpp
     src/models/Subject.cpp
     src/models/Teacher.cpp
+    src/managers/FileBatch.cpp
     src/managers/AccountManager.cpp
     src/managers/CourseSectionManager.cpp
     src/managers/EnrollmentManager.cpp
@@ -61,3 +68,6 @@ target_link_libraries(school_service_tests PRIVATE student_core)
 if(MINGW)
     target_link_options(school_service_tests PRIVATE -static)
 endif()
+
+add_test(NAME student_manager COMMAND student_manager_tests)
+add_test(NAME school_service COMMAND school_service_tests)

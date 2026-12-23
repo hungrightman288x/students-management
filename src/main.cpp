@@ -1,4 +1,3 @@
-
 #include "ui/App.h"
 #include <string>
 
@@ -35,12 +34,7 @@ static void UseProjectDirectory() {
     }
 }
 
-int WINAPI WinMain(
-    HINSTANCE instance,
-    HINSTANCE,
-    LPSTR,
-    int showCommand
-) {
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int showCommand) {
     UseProjectDirectory();
     return RunApplication(instance, showCommand);
 }

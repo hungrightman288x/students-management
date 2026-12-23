@@ -3,11 +3,11 @@
 #include <sstream>
 #include <stdexcept>
 using namespace std;
-FacultyManager::FacultyManager(const string& FileName) : FileName(FileName){
+FacultyManager::FacultyManager(const string& FileName) : FileName(FileName) {
     this->LoadFromFile();
 }
-FacultyManager::~FacultyManager(){}
-void FacultyManager::LoadFromFile(){
+
+void FacultyManager::LoadFromFile() {
     ifstream file(FileName);
 
     if (!file.is_open()) {
@@ -29,8 +29,7 @@ void FacultyManager::LoadFromFile(){
         string FacultyID, FacultyName;
         stringstream row(line);
 
-        if (!getline(row, FacultyID, '|') ||
-            !getline(row, FacultyName) ||
+        if (!getline(row, FacultyID, '|') || !getline(row, FacultyName) ||
             FacultyName.find('|') != string::npos) {
             throw invalid_argument("Dong khoa khong dung dinh dang");
         }
@@ -48,9 +47,8 @@ void FacultyManager::LoadFromFile(){
     }
 }
 
-
-void FacultyManager::SaveToFile() const {
-    ofstream file(this->FileName);
+void FacultyManager::SaveToFile(FileBatch& batch) const {
+    ofstream file(batch.Stage(FileName));
 
     if (!file.is_open()) {
         throw runtime_error("Khong the mo file " + FileName);
@@ -59,11 +57,10 @@ void FacultyManager::SaveToFile() const {
     for (const auto& pair : this->List) {
         const Faculty* faculty = pair.second;
 
-        file << faculty->GetID() << "|"
-             << faculty->getFacultyName() << "\n";
+        file << faculty->GetID() << "|" << faculty->GetFacultyName() << "\n";
     }
 
-    file.flush();
+    file.close();
 
     if (!file) {
         throw runtime_error("Loi khi ghi file khoa");

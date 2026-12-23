@@ -1,24 +1,18 @@
 #pragma once
 #include <string>
 using namespace std;
-class Faculty{
-    private:
-        string FacultyID;
-        string FacultyName;
-    public:
-        Faculty(const string& = "", const string& = "");
-        ~Faculty();
+class Faculty {
+private:
+    string FacultyID;
+    string FacultyName;
 
-        // Kiem tra ma khoa co dang KHxx (x la chu so).
-        static bool IsValidID(const string&);
+public:
+    Faculty(const string& = "", const string& = "");
 
-        // GetID() la ten Manager<T> yeu cau.
-        string GetID() const;
-        string getFacultyID() const;
-        string getFacultyName() const;
+    // Kiem tra ma khoa co dang KHxx (x la chu so).
+    static bool IsValidID(const string&);
 
-        void setFacultyID(const string&);
-        void setFacultyName(const string&);
-
-        void DisplayInfo() const;
+    // GetID() la ten Manager<T> yeu cau.
+    string GetID() const;
+    string GetFacultyName() const;
 };
